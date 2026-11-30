@@ -590,6 +590,9 @@ var state = {
   digitsTimer: null,
   details: null,
   trendBusy: false,
+  trendKey: '',
+  detKey: '',
+  detAt: 0,
   detBusy: false,
   klineCode: '',
   klinePeriod: -1,
@@ -1061,11 +1064,17 @@ function loadDetails(force){
   var it = state.list[state.idx];
   if (!it) return;
   if (state.detBusy) return;
+  /* 逐笔节流：最快 1.1 秒一次，避免高频把接口刷爆 */
+  if (!force && state.detAt && (Date.now() - state.detAt) < 1100) return;
+  state.detAt = Date.now();
   var reqCode = it.code;
   state.detBusy = true;
   fetchDetails(reqCode, function(list){
     state.detBusy = false;
     if (reqCode !== state.list[state.idx].code) return;
+    var k = reqCode + '|' + list.length + '|' + (list[0] ? list[0].t + ',' + list[0].price + ',' + list[0].vol : '');
+    if (k === state.detKey){ return; }
+    state.detKey = k;
     state.details = list;
     draw();
   }, function(){ state.detBusy = false; });
@@ -1083,6 +1092,8 @@ function loadTrend(force){
   state.error = '';
   $('stat').textContent = '加载中…';
 
+  if (state.klineCode !== it.code){ state.detAt = 0; state.detKey = ''; state.trendKey = ''; }
+
   var reqCode = it.code, reqPeriod = state.period;
   state.trendBusy = true;
   fetchTrend(reqCode, function(res){
@@ -1096,8 +1107,18 @@ function loadTrend(force){
     state.loading = false;
     if (!it.name || it.name === reqCode) it.name = res.name || reqCode;
     state.lastUpdate = nowTime();
-    $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · 分时';
-    loadDetails(true);
+    $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · 分时 · 0.4s';
+
+    /* 数据未变化则只更新时间，不重绘（省电、防闪烁） */
+    var lp = res.pts[res.pts.length - 1];
+    var key = reqCode + '|' + res.pts.length + '|' + lp.p + '|' + lp.v;
+    if (key === state.trendKey && state.trend && state.trend.pts && state.trend.pts.length){
+      state.trend = res;
+      loadDetails(false);
+      return;
+    }
+    state.trendKey = key;
+    loadDetails(false);
     renderS2Bar();
     fetchDailyForATR(reqCode, function(atr){ if (atr) ATR_FAIL[reqCode] = null; renderS2Bar(); });
     draw();
@@ -2142,12 +2163,14 @@ function openGrid(n){
   gridRefreshQuotes();
   gridFetchTrends();
   clearInterval(state.gridTimer);
+  var _g = 0;
   state.gridTimer = setInterval(function(){
     if (!state.gridShow) return;
+    _g++;
     gridTick();
-    /* 交易时段内 15 秒重拉一次分时线 */
-    if (isTradingNow()) gridFetchTrends();
-  }, 3000);
+    /* 交易时段内每 20 秒重拉一次分时线（6 只一起拉，别太频） */
+    if (isTradingNow() && _g % 13 === 0) gridFetchTrends();
+  }, 1500);
 }
 
 function closeGrid(){
@@ -2462,16 +2485,19 @@ function boot(){
   loadKline(true);
   refreshQuotes();
 
-  setInterval(refreshQuotes, 20000);          /* 自选股列表行情 20 秒 */
+  setInterval(refreshQuotes, 10000);          /* 自选股列表行情 20 秒 */
 
   /* 分时：盘中 1 秒刷新（含逐笔），盘后 60 秒兜底 */
+  /* 快速轮询：分时 400ms 一次（有变化才重绘），逐笔每 3 拍一次≈1.2s */
+  var _tick = 0;
   setInterval(function(){
     if (!isTrend()) return;
-    if (isTradingNow()){
-      loadTrend(true);
-      loadDetails(true);
-    }
-  }, 1000);
+    if (!isTradingNow()) return;
+    if (document.hidden) return;
+    _tick++;
+    loadTrend(true);
+    if (_tick % 3 === 0) loadDetails(false);
+  }, 400);
 
   setInterval(function(){
     if (isTrend()){ if (!isTradingNow()) loadTrend(true); }

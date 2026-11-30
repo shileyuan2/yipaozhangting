@@ -1,10 +1,10 @@
 {
-  "versionCode": 7,
-  "versionName": "1.0.6",
+  "versionCode": 8,
+  "versionName": "1.0.7",
   "updated": "2026-11-30",
-  "changelog": "v1.0.6：修复日线/周线/月线「暂时取不到行情」——K 线数据源改成自动切换（东方财富→新浪财经→腾讯财经），哪个能通走哪个并在右上角标注来源；S2 止损的 ATR 随之恢复正常，取不到时按 3.5% 保守值兜底并提示。",
+  "changelog": "v1.0.7：分时刷新提速到 0.4 秒一轮（原先 1 秒），逐笔明细 1.2 秒一轮；加入数据变化检测，没新数据不重绘，电视端不闪不卡；自选股行情 10 秒、多股同屏 1.5 秒。",
   "size": 70574,
-  "sha256": "3518a05ac94e492769cb6afe9e57b5723cc378a8e0b8a6168f64399b3b4ab5e9",
+  "sha256": "461864464ceb56f834c347f86aaf8b274fd5de297b49bcd9f498ee6e21c2708f",
   "apk": "release/yipaozhangting.apk",
   "sources": [
     {
