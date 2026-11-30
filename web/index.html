@@ -44,6 +44,7 @@
   .r-p{ font-size:2.7rem; font-weight:600; line-height:1.15;
         font-variant-numeric:tabular-nums; }
   .r-c{ font-size:1.95rem; margin-top:.5rem; font-variant-numeric:tabular-nums; }
+  .r-a{ font-size:1.6rem; margin-top:.3rem; color:#6b7684; font-variant-numeric:tabular-nums; }
   .up{ color:#ff4d4f; } .down{ color:#1fbf8f; } .flat{ color:#8b98a9; }
   .side-foot{
     flex:0 0 8.4rem; min-height:8.4rem; display:flex; flex-direction:column;
@@ -153,6 +154,16 @@
 .s2bar .st{ color:#ff6b6b; font-weight:700; font-size:2.1rem; }
 .s2bar .tag{ color:#5c6b7f; }
 .s2bar .now{ color:#c7d0dc; }
+/* ---------- 成交额对比条 ---------- */
+.amtbar{ position:absolute; right:1.2rem; top:.7rem; display:none; align-items:center; gap:1rem;
+  padding:.55rem 1.2rem; border-radius:.8rem; background:rgba(13,20,32,.92);
+  border:1px solid #22303f; font-size:1.7rem; color:#9fb0c6; letter-spacing:.02rem; z-index:6; }
+.amtbar.show{ display:flex; }
+.amtbar b{ color:#e8eef7; font-weight:700; }
+.amtbar .tag{ color:#5c6b7f; }
+.amtbar .up{ color:#ff5a5a; font-weight:700; }
+.amtbar .down{ color:#12b886; font-weight:700; }
+.amtbar .flat{ color:#c7d0dc; font-weight:700; }
 
 /* ===== 多股同屏 ===== */
 #grid{position:fixed;left:0;top:0;right:0;bottom:0;background:#000;display:none;flex-direction:column;z-index:60}
@@ -227,12 +238,14 @@
         <div class="oh-item"><span class="oh-k">低</span><span class="oh-v" id="ohL">—</span></div>
         <div class="oh-item"><span class="oh-k">收</span><span class="oh-v" id="ohC">—</span></div>
         <div class="oh-item"><span class="oh-k">量</span><span class="oh-v" id="ohV">—</span></div>
+        <div class="oh-item"><span class="oh-k">额</span><span class="oh-v" id="ohA">—</span></div>
       </div>
     </header>
 
     <div id="chartWrap">
       <canvas id="cv"></canvas>
       <div id="s2bar" class="s2bar"></div>
+      <div id="amtbar" class="amtbar"></div>
       <div id="stat"></div>
     </div>
 
@@ -518,7 +531,7 @@ function fetchQuotes(codes, onOk, onErr){
   }
   var url = 'https://push2.eastmoney.com/api/qt/ulist.np/get'
           + '?ut=' + EM_UT + '&fltt=2&invt=2'
-          + '&fields=f2,f3,f4,f12,f13,f14,f15,f16,f17,f18'
+          + '&fields=f2,f3,f4,f5,f6,f12,f13,f14,f15,f16,f17,f18'
           + '&secids=' + secids.join(',');
 
   jsonp(url, function(res){
@@ -535,7 +548,9 @@ function fetchQuotes(codes, onOk, onErr){
           high: it.f15,
           low: it.f16,
           open: it.f17,
-          preClose: it.f18
+          preClose: it.f18,
+          vol: it.f5,
+          amount: it.f6
         };
         map[it.f12] = rec;
         if (it.f13 !== undefined) map[it.f13 + '.' + it.f12] = rec;
@@ -749,6 +764,7 @@ function renderList(){
           +   '<div class="r-r">'
           +     '<span class="r-p" id="rp' + i + '">—</span>'
           +     '<span class="r-c" id="rc' + i + '">—</span>'
+          +     '<span class="r-a" id="ra' + i + '">—</span>'
           +   '</div>'
           + '</div>';
   }
@@ -766,7 +782,7 @@ function esc(s){
 function updateRowQuotes(){
   for (var i = 0; i < state.list.length; i++){
     var it = state.list[i];
-    var pEl = $('rp' + i), cEl = $('rc' + i);
+    var pEl = $('rp' + i), cEl = $('rc' + i), aEl = $('ra' + i);
     if (!pEl || !cEl) continue;
     var cls = 'flat';
     if (it.pct !== null && it.pct !== undefined){
@@ -777,6 +793,7 @@ function updateRowQuotes(){
     pEl.textContent = fmtPrice(it.price);
     cEl.textContent = (it.pct === null || it.pct === undefined || isNaN(it.pct))
                     ? '—' : fmtSigned(it.pct) + '%';
+    if (aEl) aEl.textContent = (it.amount === null || it.amount === undefined) ? '—' : fmtAmt(it.amount);
   }
 }
 
@@ -839,6 +856,8 @@ function renderHeader(){
       $('ohL').textContent = fmtPrice(lo);
       $('ohC').textContent = fmtPrice(tp[tp.length - 1].p);
       $('ohV').textContent = fmtVol(vr);
+      var amtNow = (it.amount === null || it.amount === undefined || it.amount === '-') ? null : Number(it.amount);
+      $('ohA').textContent = amtNow ? fmtAmt(amtNow) : '—';
     }
     return;
   }
@@ -880,10 +899,11 @@ function renderHeader(){
     $('ohL').textContent = fmtPrice(bar.l);
     $('ohC').textContent = fmtPrice(bar.c);
     $('ohV').textContent = fmtVol(bar.v);
+    $('ohA').textContent = (bar.a && isFinite(bar.a) && bar.a > 0) ? fmtAmt(bar.a) : '—';
   } else {
     $('ohO').textContent = '—'; $('ohH').textContent = '—';
     $('ohL').textContent = '—'; $('ohC').textContent = '—';
-    $('ohV').textContent = '—';
+    $('ohV').textContent = '—'; $('ohA').textContent = '—';
   }
 }
 
@@ -1048,6 +1068,126 @@ function renderS2Bar(){
 }
 
 /* =======================================================================
+   成交额对比（今日实时成交额 vs 昨日成交额）
+   ======================================================================= */
+var AMT_Y = {};          /* code -> {last, est, at, day} */
+state.amtTimer = null;
+
+function fmtAmt(v){                    /* v: 元 */
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  var n = Number(v);
+  if (n >= 1e12) return (n / 1e12).toFixed(2) + '万亿';
+  if (n >= 1e8) return (n / 1e8).toFixed(2) + '亿';
+  if (n >= 1e4) return (n / 1e4).toFixed(0) + '万';
+  return Math.round(n) + '';
+}
+
+/* 当日交易进度 0~1（4 小时 = 240 分钟） */
+function tradeProgress(){
+  var d = new Date();
+  var t = d.getHours() * 60 + d.getMinutes();
+  var a1 = 9 * 60 + 30, a2 = 11 * 60 + 30, b1 = 13 * 60, b2 = 15 * 60;
+  if (t < a1) return 0;
+  if (t <= a2) return (t - a1) / 240;
+  if (t < b1) return 0.5;
+  if (t <= b2) return (120 + (t - b1)) / 240;
+  return 1;
+}
+
+/* 昨日成交额：取日 K 倒数第二根（若最后一根是今天则再往前一根） */
+function fetchYestAmt(code, sec, cb){
+  var c = AMT_Y[code];
+  if (c && (Date.now() - c.at) < 6 * 3600 * 1000){ cb(c); return; }
+  fetchKline(code, sec, '101', 8, function(res){
+    var bars = res.bars;
+    if (!bars || bars.length < 2){ cb(null); return; }
+    var i = bars.length - 1;
+    var td = todayStr();
+    var y = null;
+    if (bars[i].d === td) y = bars[i - 1];
+    else y = bars[i];
+    if (!y){ cb(null); return; }
+    var amt = y.a, est = false;
+    if (!amt || !isFinite(amt) || amt <= 0){
+      /* 备用源没有成交额字段，用 成交量 × 均价 估算 */
+      var avg = (y.o + y.c + y.h + y.l) / 4;
+      amt = (y.v || 0) * avg;
+      est = true;
+    }
+    var rec = { last: amt, est: est, at: Date.now(), day: y.d };
+    AMT_Y[code] = rec;
+    cb(rec);
+  }, function(){ cb(null); });
+}
+
+function renderAmtBar(){
+  var el = $('amtbar');
+  if (!el) return;
+  if (!isTrend()){ el.classList.remove('show'); return; }
+  var it = state.list[state.idx];
+  if (!it){ el.classList.remove('show'); return; }
+  var cur = (it.amount === null || it.amount === undefined || it.amount === '-') ? null : Number(it.amount);
+  if (cur === null || !isFinite(cur) || cur <= 0){ el.classList.remove('show'); return; }
+  var y = AMT_Y[it.code];
+  var html = '<span class="tag">成交额</span><b>' + fmtAmt(cur) + '</b>';
+  if (y && y.last > 0){
+    var p = cur / y.last * 100;
+    var prog = tradeProgress();
+    html += '<span class="tag">昨' + (y.est ? '≈' : '') + '</span><span>' + fmtAmt(y.last) + '</span>';
+    if (prog > 0.02){
+      var ratio = cur / (y.last * prog);
+      var cls = ratio >= 1.15 ? 'up' : (ratio <= 0.85 ? 'down' : 'flat');
+      var word = ratio >= 1.15 ? '放量' : (ratio <= 0.85 ? '缩量' : '持平');
+      html += '<span class="tag">占昨</span><span>' + p.toFixed(0) + '%</span>'
+            + '<span class="tag">同期</span><span class="' + cls + '">×' + ratio.toFixed(2) + ' ' + word + '</span>';
+    } else {
+      html += '<span class="tag">未开盘</span>';
+    }
+  } else if (y === null){
+    html += '<span class="tag">昨额取不到</span>';
+  } else {
+    html += '<span class="tag">昨额计算中…</span>';
+  }
+  el.innerHTML = html;
+  el.classList.add('show');
+}
+
+function stopAmtLoop(){
+  if (state.amtTimer){ clearInterval(state.amtTimer); state.amtTimer = null; }
+}
+
+function amtTick(){
+  if (!isTrend()) return;
+  var it = state.list[state.idx];
+  if (!it) return;
+  var code = it.code, sec = it.sec;
+  fetchQuotes([{ code: code, sec: sec }], function(map){
+    var cur = state.list[state.idx];
+    if (!cur || cur.code !== code) return;
+    var r = map[code] || (sec ? map[sec] : null);
+    if (r && r.amount !== undefined && r.amount !== null && r.amount !== '-'){
+      cur.amount = r.amount;
+      if (cur.vol === undefined && r.vol) cur.vol = r.vol;
+    }
+    if (isTrend()){
+      var oa = $('ohA');
+      if (oa) oa.textContent = (cur.amount === null || cur.amount === undefined) ? '—' : fmtAmt(cur.amount);
+    }
+    renderAmtBar();
+  }, function(){});
+}
+
+function startAmtLoop(){
+  if (!AMT_Y[state.list[state.idx] ? state.list[state.idx].code : '']) {
+    var it = state.list[state.idx];
+    if (it) fetchYestAmt(it.code, it.sec, function(){ renderAmtBar(); });
+  }
+  amtTick();
+  if (state.amtTimer) return;
+  state.amtTimer = setInterval(amtTick, 3000);
+}
+
+/* =======================================================================
    分时图
    ======================================================================= */
 function isTrend(){
@@ -1167,6 +1307,8 @@ function loadTrend(force){
     loadDetails(false);
     renderS2Bar();
     fetchDailyForATR(reqCode, it.sec, function(atr){ if (atr) ATR_FAIL[reqCode] = null; renderS2Bar(); });
+    fetchYestAmt(reqCode, it.sec, function(){ renderAmtBar(); });
+    startAmtLoop();
     draw();
     renderHeader();
   }, function(){
@@ -1732,7 +1874,11 @@ function shortDate(d){
    8. 业务动作
    ======================================================================= */
 function loadKline(force){
-  if (!isTrend()){ var sb = $('s2bar'); if (sb) sb.classList.remove('show'); }
+  if (!isTrend()){
+    var sb = $('s2bar'); if (sb) sb.classList.remove('show');
+    var ab = $('amtbar'); if (ab) ab.classList.remove('show');
+    stopAmtLoop();
+  }
   var it = state.list[state.idx];
   if (!it) return;
 
@@ -1801,6 +1947,8 @@ function refreshQuotes(){
       it.price = (q.price === '-' || q.price === undefined) ? null : q.price;
       it.pct   = (q.pct === '-' || q.pct === undefined) ? null : q.pct;
       it.chg   = (q.chg === '-' || q.chg === undefined) ? null : q.chg;
+      it.amount= (q.amount === '-' || q.amount === undefined || q.amount === null) ? null : Number(q.amount);
+      it.vol   = (q.vol === '-' || q.vol === undefined || q.vol === null) ? null : Number(q.vol);
       if (q.name && (!it.name || it.name === it.code)) it.name = q.name;
     }
     updateRowQuotes();
