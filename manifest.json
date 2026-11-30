@@ -1,0 +1,27 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "updated": "2026-11-30",
+  "changelog": "首个版本：电视大屏 A 股 K 线看盘，遥控器操作，支持 GitHub 与国内镜像双线路更新。",
+  "size": 58286,
+  "sha256": "10b1f00f4f931ba62be241fa9f5a372fd95139c04cbcfc2cd96ffea42b800b79",
+  "apk": "release/yipaozhangting.apk",
+  "sources": [
+    {
+      "name": "国内镜像 · jsDelivr",
+      "url": "https://cdn.jsdelivr.net/gh/shileyuan2/yipaozhangting@main/release/yipaozhangting.apk"
+    },
+    {
+      "name": "国内加速 · ghfast",
+      "url": "https://ghfast.top/https://raw.githubusercontent.com/shileyuan2/yipaozhangting/main/release/yipaozhangting.apk"
+    },
+    {
+      "name": "GitHub 直连 · raw",
+      "url": "https://raw.githubusercontent.com/shileyuan2/yipaozhangting/main/release/yipaozhangting.apk"
+    },
+    {
+      "name": "GitHub Release",
+      "url": "https://github.com/shileyuan2/yipaozhangting/releases/latest/download/yipaozhangting.apk"
+    }
+  ]
+}
