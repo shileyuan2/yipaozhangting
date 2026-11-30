@@ -1,10 +1,10 @@
 {
-  "versionCode": 3,
-  "versionName": "1.0.2",
+  "versionCode": 4,
+  "versionName": "1.0.3",
   "updated": "2026-11-30",
-  "changelog": "v1.0.2：更新线路改为「国内加速 gh-proxy + GitHub Release」优先，彻底避开镜像缓存滞后；内置仓库地址，装完零配置。",
-  "size": 58286,
-  "sha256": "ecaf474f712f2de43fae35cc839ef2e54256638c81263ef019a676fbb4879fb0",
+  "changelog": "v1.0.3：①新增分时图（左分时线+均价线，右逐笔成交），盘中1秒刷新；②OK键在分时与K线间切换；③自选股可增可删、可置顶置底，顺序与删除永久保存；④新增屏幕数字键盘，遥控器没数字键也能输代码；⑤长按OK放大、长按返回缩小；⑥连按两次返回退出App；⑦菜单键集中所有功能。",
+  "size": 62382,
+  "sha256": "1497e8dce0304ba959fc9163180fe2e7df522910bc769b9c77ae1839dadac059",
   "apk": "release/yipaozhangting.apk",
   "sources": [
     {
