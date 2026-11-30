@@ -142,6 +142,7 @@
   font-size:2.8rem; font-weight:700; color:#dfe8f4; }
 .pad-key.sel{ background:#1d4ed8; border-color:#4d8bff; color:#fff; box-shadow:0 0 0 .2rem rgba(77,139,255,.4); }
 .pad-key.wide{ font-size:2rem; }
+.pad-key.on{ background:#166534; border-color:#22c55e; color:#fff; }
 .pad-foot{ margin-top:1.4rem; font-size:1.7rem; color:#5c6b7f; text-align:center; }
 /* ---------- S2 止损条 ---------- */
 .s2bar{ position:absolute; left:1.6rem; top:1rem; display:none; align-items:center; gap:1.6rem;
@@ -258,6 +259,7 @@
 function $(id){ return document.getElementById(id); }
 
 function secidOf(code){
+  if (typeof code === 'string' && code.indexOf('.') > 0) return code;   /* 已是 1.000001 形式 */
   var c = code.charAt(0);
   var market = (c === '6' || c === '5' || c === '9') ? '1' : '0';
   return market + '.' + code;
@@ -372,9 +374,9 @@ function mktPrefix(code){
 }
 
 /* ---------- 东财 K 线 ---------- */
-function fetchKlineEM(code, klt, limit, ok, err){
+function fetchKlineEM(code, sec, klt, limit, ok, err){
   var url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
-          + '?secid=' + secidOf(code)
+          + '?secid=' + (sec || secidOf(code))
           + '&ut=' + EM_UT
           + '&fields1=f1,f2,f3,f4,f5,f6'
           + '&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'
@@ -393,7 +395,7 @@ function fetchKlineEM(code, klt, limit, ok, err){
 
 /* ---------- 新浪 K 线（备用，已验证可用）---------- */
 var SINA_SCALE = { '101': 240, '102': 1200, '103': 7200, '60': 60, '30': 30, '15': 15, '5': 5 };
-function fetchKlineSina(code, klt, limit, ok, err){
+function fetchKlineSina(code, sec, klt, limit, ok, err){
   var scale = SINA_SCALE[String(klt)];
   if (!scale){ err(); return; }
   var vn = '__sina_k_' + (+new Date()) + '_' + Math.floor(Math.random() * 1e6);
@@ -417,7 +419,7 @@ function fetchKlineSina(code, klt, limit, ok, err){
 
 /* ---------- 腾讯 K 线（第二备用）---------- */
 var TX_KLT = { '101': 'day', '102': 'week', '103': 'month', '60': 'm60', '30': 'm30', '15': 'm15', '5': 'm5' };
-function fetchKlineTX(code, klt, limit, ok, err){
+function fetchKlineTX(code, sec, klt, limit, ok, err){
   var per = TX_KLT[String(klt)];
   if (!per){ err(); return; }
   var sym = mktPrefix(code) + code;
@@ -447,7 +449,7 @@ function fetchKlineTX(code, klt, limit, ok, err){
 /* ---------- K 线多源自动切换：东财 → 新浪 → 腾讯 ---------- */
 var KLINE_SRC = '';         /* 记住本机可用的源，避免每次都试错 */
 var KLINE_SRC_NAME = { em: '东方财富', sina: '新浪财经', tx: '腾讯财经' };
-function fetchKline(code, klt, limit, onOk, onErr){
+function fetchKline(code, sec, klt, limit, onOk, onErr){
   var order = ['em', 'sina', 'tx'];
   if (KLINE_SRC){
     order = [KLINE_SRC];
@@ -458,7 +460,7 @@ function fetchKline(code, klt, limit, onOk, onErr){
   function next(){
     if (idx >= order.length){ onErr && onErr(new Error('all-sources-failed')); return; }
     var k = order[idx++];
-    fn[k](code, klt, limit, function(res){
+    fn[k](code, sec, klt, limit, function(res){
       KLINE_SRC = k;
       res.src = KLINE_SRC_NAME[k];
       onOk(res);
@@ -471,7 +473,12 @@ function fetchKline(code, klt, limit, onOk, onErr){
 function fetchQuotes(codes, onOk, onErr){
   if (!codes.length){ onOk && onOk({}); return; }
   var secids = [];
-  for (var i = 0; i < codes.length; i++) secids.push(secidOf(codes[i]));
+  for (var i = 0; i < codes.length; i++){
+    var c = codes[i];
+    var cd = (c && typeof c === 'object') ? c.code : c;
+    var sc = (c && typeof c === 'object' && c.sec) ? c.sec : null;
+    secids.push(sc || secidOf(cd));
+  }
   var url = 'https://push2.eastmoney.com/api/qt/ulist.np/get'
           + '?ut=' + EM_UT + '&fltt=2&invt=2'
           + '&fields=f2,f3,f4,f12,f13,f14,f15,f16,f17,f18'
@@ -483,7 +490,7 @@ function fetchQuotes(codes, onOk, onErr){
       var diff = res.data.diff;
       for (var i = 0; i < diff.length; i++){
         var it = diff[i];
-        map[it.f12] = {
+        var rec = {
           price: it.f2,
           pct: it.f3,
           chg: it.f4,
@@ -493,6 +500,8 @@ function fetchQuotes(codes, onOk, onErr){
           open: it.f17,
           preClose: it.f18
         };
+        map[it.f12] = rec;
+        if (it.f13 !== undefined) map[it.f13 + '.' + it.f12] = rec;
       }
     }
     onOk && onOk(map);
@@ -619,7 +628,7 @@ function saveStore(){
     for (var i = 0; i < state.list.length; i++){
       var it = state.list[i];
       var rec = { code: it.code, name: it.name, sector: it.sector,
-                  leader: !!it.leader, preset: !!it.preset };
+                  leader: !!it.leader, preset: !!it.preset, sec: it.sec || '' };
       all.push(rec);
       if (!it.preset) extra.push(rec);
     }
@@ -655,7 +664,7 @@ function buildList(){
       if (!f || !f.code) continue;
       state.list.push({
         code: f.code, name: f.name || f.code, sector: f.sector || '自选',
-        leader: !!f.leader, preset: !!f.preset,
+        leader: !!f.leader, preset: !!f.preset, sec: f.sec || '',
         price: null, pct: null, chg: null
       });
     }
@@ -919,7 +928,7 @@ function todayStr(){
   return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
 }
 
-function fetchDailyForATR(code, cb){
+function fetchDailyForATR(code, sec, cb){
   var c = ATR_CACHE[code];
   if (c && (Date.now() - c.at) < 1800000){ cb(c.atr); return; }
   var f = ATR_FAIL[code];
@@ -933,7 +942,7 @@ function fetchDailyForATR(code, cb){
     cb(null);
   }, 12000);
 
-  fetchKline(code, '101', 40, function(res){
+  fetchKline(code, sec, '101', 40, function(res){
     if (hasReturned) return;
     hasReturned = true;
     clearTimeout(guard);
@@ -1009,9 +1018,9 @@ function isTrend(){
   return !!(p && p.klt === 'T');
 }
 
-function fetchTrend(code, onOk, onErr){
+function fetchTrend(code, sec, onOk, onErr){
   var url = 'https://push2his.eastmoney.com/api/qt/stock/trends2/get'
-          + '?secid=' + secidOf(code)
+          + '?secid=' + (sec || secidOf(code))
           + '&ut=' + EM_UT
           + '&fields1=f1,f2,f3,f4,f5,f6,f7,f8'
           + '&fields2=f51,f52,f53,f54,f55,f56,f57,f58'
@@ -1035,9 +1044,9 @@ function fetchTrend(code, onOk, onErr){
 }
 
 var _detailCb = null;
-function fetchDetails(code, onOk, onErr){
+function fetchDetails(code, sec, onOk, onErr){
   var url = 'https://push2.eastmoney.com/api/qt/stock/details/get'
-          + '?secid=' + secidOf(code)
+          + '?secid=' + (sec || secidOf(code))
           + '&ut=' + EM_UT
           + '&fields1=f1,f2,f3,f4'
           + '&fields2=f51,f52,f53,f54,f55'
@@ -1069,7 +1078,7 @@ function loadDetails(force){
   state.detAt = Date.now();
   var reqCode = it.code;
   state.detBusy = true;
-  fetchDetails(reqCode, function(list){
+  fetchDetails(reqCode, it.sec, function(list){
     state.detBusy = false;
     if (reqCode !== state.list[state.idx].code) return;
     var k = reqCode + '|' + list.length + '|' + (list[0] ? list[0].t + ',' + list[0].price + ',' + list[0].vol : '');
@@ -1096,7 +1105,7 @@ function loadTrend(force){
 
   var reqCode = it.code, reqPeriod = state.period;
   state.trendBusy = true;
-  fetchTrend(reqCode, function(res){
+  fetchTrend(reqCode, it.sec, function(res){
     state.trendBusy = false;
     if (reqCode !== state.list[state.idx].code || reqPeriod !== state.period) return;
     state.trend = res;
@@ -1120,7 +1129,7 @@ function loadTrend(force){
     state.trendKey = key;
     loadDetails(false);
     renderS2Bar();
-    fetchDailyForATR(reqCode, function(atr){ if (atr) ATR_FAIL[reqCode] = null; renderS2Bar(); });
+    fetchDailyForATR(reqCode, it.sec, function(atr){ if (atr) ATR_FAIL[reqCode] = null; renderS2Bar(); });
     draw();
     renderHeader();
   }, function(){
@@ -1704,7 +1713,7 @@ function loadKline(force){
   var reqCode = it.code;
   var reqPeriod = state.period;
 
-  fetchKline(reqCode, p.klt, 500, function(res){
+  fetchKline(reqCode, it.sec, p.klt, 500, function(res){
     /* 请求期间可能已切股，丢弃过期响应 */
     if (reqCode !== state.list[state.idx].code || reqPeriod !== state.period) return;
 
@@ -1746,11 +1755,11 @@ function loadKline(force){
 
 function refreshQuotes(){
   var codes = [];
-  for (var i = 0; i < state.list.length; i++) codes.push(state.list[i].code);
+  for (var i = 0; i < state.list.length; i++) codes.push({ code: state.list[i].code, sec: state.list[i].sec });
   fetchQuotes(codes, function(map){
     for (var j = 0; j < state.list.length; j++){
       var it = state.list[j];
-      var q = map[it.code];
+      var q = (it.sec && map[it.sec]) ? map[it.sec] : map[it.code];
       if (!q) continue;
       it.price = (q.price === '-' || q.price === undefined) ? null : q.price;
       it.pct   = (q.pct === '-' || q.pct === undefined) ? null : q.pct;
@@ -1826,15 +1835,85 @@ function zoom(delta){
   toast('K线数量 ' + next);
 }
 
-function addByCode(code){
-  code = String(code || '');
-  if (!/^\d{6}$/.test(code)){
+var CODE_PREFIX = { sh: '1', sz: '0', bj: '0', hk: '116' };
+
+/* 解析任意输入：600519 / 1.000001 / sh000001 / hk00700 */
+function parseCodeInput(raw){
+  var t = String(raw || '').trim().toLowerCase().replace(/\s+/g, '');
+  var m;
+  if (/^\d\.\d{5,6}$/.test(t)){
+    return { sec: t, code: t.split('.')[1] };
+  }
+  m = /^(sh|sz|bj|hk)(\d{5,6})$/.exec(t);
+  if (m){
+    return { sec: CODE_PREFIX[m[1]] + '.' + m[2], code: m[2] };
+  }
+  if (/^\d{6}$/.test(t)){
+    return { sec: '', code: t };
+  }
+  return null;
+}
+
+/* 按 secid 查询名称并加入自选 */
+function addBySec(sec, code, fallbackName){
+  if (!sec){
     toast('需要 6 位代码', '例如 600519');
     return;
   }
   var i;
   for (i = 0; i < state.list.length; i++){
-    if (state.list[i].code === code){
+    if (state.list[i].sec === sec){ state.idx = i; markActive(); renderHeader(); toast('已在自选'); return; }
+  }
+  fetchQuotes([{ code: code, sec: sec }], function(map){
+    var q = map[sec] || map[code];
+    var nm = (q && q.name) ? q.name : (fallbackName || code);
+    if (!q && !fallbackName){
+      toast('取不到 ' + sec, '这个代码在数据源里没有行情');
+      return;
+    }
+    state.list.push({
+      code: code, name: nm, sector: /^\d\.00|^\d\.39|^\d\.89/.test(sec) ? '指数' : '自选',
+      leader: false, preset: false, sec: sec,
+      price: q ? q.price : null, pct: q ? q.pct : null, chg: q ? q.chg : null
+    });
+    afterAdd(nm);
+  }, function(){
+    if (fallbackName){
+      state.list.push({ code: code, name: fallbackName, sector: '指数', leader: false,
+                        preset: false, sec: sec, price: null, pct: null, chg: null });
+      afterAdd(fallbackName);
+    } else {
+      toast('查询失败', '电视网络可能不通，或该代码数据源没有');
+    }
+  });
+}
+
+function afterAdd(nm){
+  saveStore();
+  renderList();
+  state.idx = state.list.length - 1;
+  markActive();
+  state.cursor = -1;
+  state.bars = [];
+  state.trendKey = ''; state.detKey = ''; state.detAt = 0; state.klineCode = '';
+  state.error = '';
+  renderHeader();
+  loadKline(true);
+  refreshQuotes();
+  toast('已加入自选 ' + nm);
+}
+
+function addByCode(code){
+  var p = parseCodeInput(code);
+  if (!p){ toast('代码格式不对', '支持 600519 / sh000001 / hk00700'); return; }
+  var i;
+  if (p.sec){
+    addBySec(p.sec, p.code);
+    return;
+  }
+  /* 纯 6 位：先查 A 股 */
+  for (i = 0; i < state.list.length; i++){
+    if (state.list[i].code === p.code && !state.list[i].sec){
       state.idx = i;
       markActive();
       renderHeader();
@@ -1844,38 +1923,89 @@ function addByCode(code){
       return;
     }
   }
-  fetchQuotes([code], function(map){
-    var q = map[code];
+  fetchQuotes([p.code], function(map){
+    var q = map[p.code];
     if (!q || !q.name){
-      toast('没找到 ' + code, '代码可能有误');
+      toast('没找到 ' + p.code, '如果是指数，菜单 →「添加指数」，或输入 sh' + p.code);
       return;
     }
     state.list.push({
-      code: code, name: q.name, sector: '自选', leader: false, preset: false,
+      code: p.code, name: q.name, sector: '自选', leader: false, preset: false, sec: '',
       price: q.price, pct: q.pct, chg: q.chg
     });
-    saveStore();
-    renderList();
-    state.idx = state.list.length - 1;
-    markActive();
-    state.cursor = -1;
-    state.bars = [];
-    state.error = '';
-    renderHeader();
-    loadKline(true);
-    toast('已加入自选 ' + q.name);
+    afterAdd(q.name);
   }, function(){
     toast('查询失败', '电视网络可能不通');
   });
 }
 
+/* ---------- 内置指数（带市场前缀，解决代码重复/无字母问题）---------- */
+var INDEX_ITEMS = [
+  ['1.000001', '000001', '上证指数'],
+  ['0.399001', '399001', '深证成指'],
+  ['0.399006', '399006', '创业板指'],
+  ['1.000688', '000688', '科创50'],
+  ['1.000300', '000300', '沪深300'],
+  ['1.000905', '000905', '中证500'],
+  ['1.000016', '000016', '上证50'],
+  ['0.899050', '899050', '北证50']
+];
+
+function addIndex(sec, code, name){
+  var i;
+  for (i = 0; i < state.list.length; i++){
+    if (state.list[i].sec === sec || (state.list[i].code === code && state.list[i].sec)) {
+      state.idx = i; markActive(); renderHeader();
+      toast(name + ' 已在自选');
+      return;
+    }
+  }
+  state.list.push({
+    code: code, name: name, sector: '指数', leader: false, preset: false, sec: sec,
+    price: null, pct: null, chg: null
+  });
+  saveStore();
+  renderList();
+  state.idx = state.list.length - 1;
+  markActive();
+  state.cursor = -1;
+  state.trendKey = ''; state.detKey = ''; state.detAt = 0;
+  state.klineCode = '';
+  renderHeader();
+  loadKline(true);
+  toast('已加入自选 ' + name);
+  refreshQuotes();
+}
+
+function addIndexByCode(code){
+  var cands = ['1.' + code, '0.' + code];
+  var i = 0;
+  function step(){
+    if (i >= cands.length){ toast('没找到 ' + code, '代码可能有误'); return; }
+    var sec = cands[i++];
+    fetchQuotes([{ code: code, sec: sec }], function(map){
+      var q = map[sec];
+      if (q && q.name && (q.name.indexOf('指') >= 0 || q.name.indexOf('指数') >= 0)){
+        addIndex(sec, code, q.name);
+      } else {
+        step();
+      }
+    }, step);
+  }
+  step();
+}
+
+window.__tvAddIndex = function(sec, code, name){ addIndex(sec, code, name); };
+window.__tvIndexList = function(){ return INDEX_ITEMS; };
+
 /* =======================================================================
    屏幕数字键盘（遥控器无数字键时使用）
    ======================================================================= */
-var numPad = { open:false, buf:'', sel:0, keys:['1','2','3','4','5','6','7','8','9','0','⌫','确定'] };
+var numPad = { open:false, buf:'', sel:0, pfx:'',
+  keys:['1','2','3','4','5','6','7','8','9','0','⌫','确定','沪','深','港'] };
 
 function openPad(){
-  numPad.open = true; numPad.buf = ''; numPad.sel = 0;
+  numPad.open = true; numPad.buf = ''; numPad.sel = 0; numPad.pfx = '';
   renderPad();
   $('pad').classList.add('show');
 }
@@ -1888,20 +2018,28 @@ function renderPad(){
   var html = '', i;
   for (i = 0; i < numPad.keys.length; i++){
     var k = numPad.keys[i];
-    var wide = (k === '⌫' || k === '确定') ? ' wide' : '';
+    var wide = (k === '⌫' || k === '确定' || k === '沪' || k === '深' || k === '港') ? ' wide' : '';
+    if ((k === '沪' && numPad.pfx === 'sh') || (k === '深' && numPad.pfx === 'sz') || (k === '港' && numPad.pfx === 'hk')) wide += ' on';
     html += '<div class="pad-key' + wide + (i === numPad.sel ? ' sel' : '') + '" data-i="' + i + '">' + k + '</div>';
   }
   g.innerHTML = html;
-  $('padScreen').innerHTML = numPad.buf.length
-    ? esc(numPad.buf) + (numPad.buf.length < 6 ? '<span class="ph">' + (6 - numPad.buf.length) + ' 位待输入</span>' : '')
-    : '<span class="ph">请输入 6 位代码，例如 600519</span>';
+  var pfxTxt = numPad.pfx ? numPad.pfx.toUpperCase() + ' ' : '';
+  $('padScreen').innerHTML = (pfxTxt + numPad.buf).length
+    ? esc(pfxTxt + numPad.buf) + (numPad.buf.length < 6 ? '<span class="ph">' + (6 - numPad.buf.length) + ' 位待输入</span>' : '')
+    : '<span class="ph">6 位代码直接加 A 股；指数用「沪」+000001；港股用「港」+00700</span>';
 }
 function padPick(){
   var k = numPad.keys[numPad.sel];
+  if (k === '沪' || k === '深' || k === '港'){
+    var np = k === '沪' ? 'sh' : (k === '深' ? 'sz' : 'hk');
+    numPad.pfx = (numPad.pfx === np) ? '' : np;
+    renderPad();
+    return;
+  }
   if (k >= '0' && k <= '9'){
     if (numPad.buf.length < 6) numPad.buf += k;
     renderPad();
-    if (numPad.buf.length === 6) setTimeout(submitPad, 120);
+    if (numPad.buf.length === 6 && !numPad.pfx) setTimeout(submitPad, 120);
   } else if (k === '⌫'){
     numPad.buf = numPad.buf.slice(0, -1);
     renderPad();
@@ -1911,16 +2049,17 @@ function padPick(){
 }
 function submitPad(){
   var c = numPad.buf;
-  if (c.length !== 6){ toast('需要 6 位代码', '按返回取消'); return; }
+  if (c.length < 5){ toast('代码位数不足', '按返回取消'); return; }
+  var full = (numPad.pfx ? numPad.pfx : '') + c;
   closePad();
-  addByCode(c);
+  addByCode(full);
 }
 function padMove(dx, dy){
   var col = numPad.sel % 3, row = Math.floor(numPad.sel / 3);
   col = Math.min(2, Math.max(0, col + dx));
-  row = Math.min(3, Math.max(0, row + dy));
+  row = Math.min(4, Math.max(0, row + dy));
   numPad.sel = row * 3 + col;
-  if (numPad.sel > 11) numPad.sel = 11;
+  if (numPad.sel > 14) numPad.sel = 14;
   renderPad();
 }
 
@@ -2125,7 +2264,7 @@ function gridFetchTrends(){
   var items = gridSlice();
   for (var i = 0; i < items.length; i++){
     (function(it, idx){
-      fetchTrend(it.code, function(res){
+      fetchTrend(it.code, it.sec, function(res){
         state.gridTrends[it.code] = res;
         if (state.gridShow) gridPaintCell(idx);
       }, function(){});
@@ -2135,7 +2274,7 @@ function gridFetchTrends(){
 
 function gridRefreshQuotes(){
   var items = gridSlice(), codes = [];
-  for (var i = 0; i < items.length; i++) codes.push(items[i].code);
+  for (var i = 0; i < items.length; i++) codes.push({ code: items[i].code, sec: items[i].sec });
   if (!codes.length) return;
   state.gridPend = true;
   fetchQuotes(codes, function(map){
@@ -2240,7 +2379,7 @@ window.__tvDumpList = function(){
     for (var i = 0; i < state.list.length; i++){
       var it = state.list[i];
       all.push({ code: it.code, name: it.name, sector: it.sector,
-                 leader: !!it.leader, preset: !!it.preset });
+                 leader: !!it.leader, preset: !!it.preset, sec: it.sec || '' });
     }
     var j = JSON.stringify(all);
     if (window.YPZT && window.YPZT.saveList) window.YPZT.saveList(j);
@@ -2259,7 +2398,7 @@ window.__tvApplyList = function(j){
       if (!f || !f.code) continue;
       var o = old[f.code] || {};
       state.list.push({ code: f.code, name: f.name || f.code, sector: f.sector || '自选',
-                        leader: !!f.leader, preset: !!f.preset,
+                        leader: !!f.leader, preset: !!f.preset, sec: f.sec || '',
                         price: o.price == null ? null : o.price,
                         pct: o.pct == null ? null : o.pct });
     }

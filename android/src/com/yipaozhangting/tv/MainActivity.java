@@ -525,6 +525,7 @@ public class MainActivity extends Activity {
                 "检查更新（当前 v" + versionName + "）",
                 "下载线路：切换下一线路（" + LINE_NAMES[lineIdx] + "）",
                 "设置更新仓库（" + repoShow + "）",
+                "添加指数（上证/深成/创业板/科创50…）",
                 "退出应用"
         };
         new AlertDialog.Builder(this)
@@ -564,6 +565,8 @@ public class MainActivity extends Activity {
                         } else if (which == 14) {
                             askRepo();
                         } else if (which == 15) {
+                            askIndex();
+                        } else if (which == 16) {
                             finish();
                         } else {
                             alert("关于",
@@ -654,6 +657,31 @@ public class MainActivity extends Activity {
             else sb.append(c);
         }
         return sb.append("'").toString();
+    }
+
+    private void askIndex() {
+        final String[][] IDX = {
+                {"1.000001", "000001", "上证指数"},
+                {"0.399001", "399001", "深证成指"},
+                {"0.399006", "399006", "创业板指"},
+                {"1.000688", "000688", "科创50"},
+                {"1.000300", "000300", "沪深300"},
+                {"1.000905", "000905", "中证500"},
+                {"1.000016", "000016", "上证50"},
+                {"0.899050", "899050", "北证50"}
+        };
+        String[] names = new String[IDX.length];
+        for (int i = 0; i < IDX.length; i++) names[i] = IDX[i][2] + "（" + IDX[i][1] + "）";
+        new AlertDialog.Builder(this)
+                .setTitle("添加指数到自选")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        String[] it = IDX[which];
+                        jsCall("window.__tvAddIndex&&window.__tvAddIndex('" + it[0] + "','" + it[1] + "','" + it[2] + "')");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void askDelete() {
