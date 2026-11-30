@@ -143,6 +143,15 @@
 .pad-key.sel{ background:#1d4ed8; border-color:#4d8bff; color:#fff; box-shadow:0 0 0 .2rem rgba(77,139,255,.4); }
 .pad-key.wide{ font-size:2rem; }
 .pad-foot{ margin-top:1.4rem; font-size:1.7rem; color:#5c6b7f; text-align:center; }
+/* ---------- S2 止损条 ---------- */
+.s2bar{ position:absolute; left:1.6rem; top:1rem; display:none; align-items:center; gap:1.6rem;
+  padding:.7rem 1.4rem; border-radius:.8rem; background:rgba(13,20,32,.92);
+  border:1px solid #22303f; font-size:1.8rem; color:#9fb0c6; letter-spacing:.02rem; z-index:5; }
+.s2bar.show{ display:flex; }
+.s2bar b{ color:#e8eef7; font-weight:700; }
+.s2bar .st{ color:#ff6b6b; font-weight:700; font-size:2.1rem; }
+.s2bar .tag{ color:#5c6b7f; }
+.s2bar .now{ color:#c7d0dc; }
 </style>
 </head>
 <body>
@@ -180,6 +189,7 @@
 
     <div id="chartWrap">
       <canvas id="cv"></canvas>
+      <div id="s2bar" class="s2bar"></div>
       <div id="stat"></div>
     </div>
 
@@ -753,6 +763,71 @@ function resizeCanvas(){
 
 
 /* =======================================================================
+   S2 止损（v3.4 口径）
+   W = min(max(1.2 × ATR14%, 3.5%), 5.0%)
+   ATR14% = 含买入日在内的最近 14 个交易日平均真实波幅 ÷ 买入价
+   止损价 = 买入价 × (1 − W)，向下取到分
+   ======================================================================= */
+var ATR_CACHE = {};      /* code -> {atr:绝对ATR, at:时间} */
+
+function fetchDailyForATR(code, cb){
+  var c = ATR_CACHE[code];
+  if (c && (Date.now() - c.at) < 3600000){ cb(c.atr); return; }
+  fetchKline(code, '101', 30, function(res){
+    var bars = res.bars, i, trs = [];
+    for (i = bars.length - 14; i < bars.length; i++){
+      if (i < 1) continue;
+      var b = bars[i], pc = bars[i - 1].c;
+      var tr = Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc));
+      if (isFinite(tr) && tr > 0) trs.push(tr);
+    }
+    if (!trs.length){ cb(null); return; }
+    var sum = 0;
+    for (i = 0; i < trs.length; i++) sum += trs[i];
+    var atr = sum / trs.length;
+    ATR_CACHE[code] = { atr: atr, at: Date.now() };
+    cb(atr);
+  }, function(){ cb(null); });
+}
+
+function floorToFen(x){ return Math.floor(x * 100 + 1e-6) / 100; }
+
+/* 以 refPrice 作为买入价，返回 {W, stop, atrPct} */
+function computeS2(atr, refPrice){
+  if (!atr || !refPrice) return null;
+  var atrPct = atr / refPrice * 100;
+  var W = Math.min(Math.max(1.2 * atrPct, 3.5), 5.0);
+  return { atrPct: atrPct, W: W, stop: floorToFen(refPrice * (1 - W / 100)) };
+}
+
+function renderS2Bar(){
+  var el = $('s2bar');
+  if (!el) return;
+  if (!isTrend()){ el.classList.remove('show'); return; }
+  var it = state.list[state.idx];
+  var tp = (state.trend && state.trend.pts) || [];
+  if (!it || !tp.length){ el.classList.remove('show'); return; }
+
+  var last = tp[tp.length - 1].p;
+  var atr = ATR_CACHE[it.code] ? ATR_CACHE[it.code].atr : null;
+  var r = computeS2(atr, last);
+
+  if (!r){
+    el.innerHTML = '<span class="tag">S2 止损</span><span class="tag">ATR 计算中…</span>';
+    el.classList.add('show');
+    return;
+  }
+  var hit = last <= r.stop;
+  el.innerHTML = '<span class="tag">S2</span>'
+    + '<span>ATR14 <b>' + r.atrPct.toFixed(2) + '%</b></span>'
+    + '<span>W <b>' + r.W.toFixed(2) + '%</b></span>'
+    + '<span>当日止损 <span class="st">' + r.stop.toFixed(2) + '</span></span>'
+    + '<span class="now">现价 ' + last.toFixed(2) + (hit ? '　⚠ 已破止损' : '') + '</span>'
+    + '<span class="tag">按现价计</span>';
+  el.classList.add('show');
+}
+
+/* =======================================================================
    分时图
    ======================================================================= */
 function isTrend(){
@@ -852,6 +927,8 @@ function loadTrend(force){
     state.lastUpdate = nowTime();
     $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · 分时';
     loadDetails(true);
+    renderS2Bar();
+    fetchDailyForATR(reqCode, function(){ renderS2Bar(); });
     draw();
     renderHeader();
   }, function(){
@@ -1034,6 +1111,7 @@ function drawTrend(W, H){
   ctx.strokeRect(padL, padT, plotW, priceH);
 
   drawDetails(padL + plotW + padR + 6, padT, detW - 12, priceH + gap + volH);
+  renderS2Bar();
 }
 
 /* ---------- 右侧：逐笔成交明细 ---------- */
@@ -1416,6 +1494,7 @@ function shortDate(d){
    8. 业务动作
    ======================================================================= */
 function loadKline(force){
+  if (!isTrend()){ var sb = $('s2bar'); if (sb) sb.classList.remove('show'); }
   var it = state.list[state.idx];
   if (!it) return;
 

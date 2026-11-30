@@ -1,10 +1,10 @@
 {
-  "versionCode": 4,
-  "versionName": "1.0.3",
+  "versionCode": 5,
+  "versionName": "1.0.4",
   "updated": "2026-11-30",
-  "changelog": "v1.0.3：①新增分时图（左分时线+均价线，右逐笔成交），盘中1秒刷新；②OK键在分时与K线间切换；③自选股可增可删、可置顶置底，顺序与删除永久保存；④新增屏幕数字键盘，遥控器没数字键也能输代码；⑤长按OK放大、长按返回缩小；⑥连按两次返回退出App；⑦菜单键集中所有功能。",
-  "size": 62382,
-  "sha256": "1497e8dce0304ba959fc9163180fe2e7df522910bc769b9c77ae1839dadac059",
+  "changelog": "v1.0.4：分时页顶部新增 S2 止损条（ATR14%、W、当日止损价，按 v3.4 口径 W=min(max(1.2×ATR14%,3.5%),5.0%)，止损=买入价×(1−W) 向下取分），随现价 1 秒刷新，破位自动标红提示。",
+  "size": 66478,
+  "sha256": "7f8b561f08502416467a2efeb4a57393591c62d76e7ababe40c26a506060b9cd",
   "apk": "release/yipaozhangting.apk",
   "sources": [
     {
