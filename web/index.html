@@ -169,6 +169,10 @@
 #gridFoot{flex:0 0 auto;height:34px;display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px;color:#8a8f98;background:#0a0b0d;border-top:1px solid #1b1d21}
 
 /* ===== 资讯页 ===== */
+#sideHead{display:flex;align-items:center;gap:1rem}
+#sideHead .stab{font-size:1.9rem;padding:.3rem .9rem;border-radius:.6rem;color:#8b94a3;cursor:pointer}
+#sideHead .stab.on{background:#1d4ed8;color:#fff;font-weight:700}
+#sideHead .stab.focus{outline:.2rem solid #e8b100}
 #news{position:fixed;left:0;top:0;right:0;bottom:0;background:#07080a;display:none;flex-direction:column;z-index:62}
 #news.on{display:flex}
 #newsHead{flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid #1b1d21;background:#0a0b0d}
@@ -193,7 +197,11 @@
 <body>
 <div id="app">
   <aside id="side">
-    <div class="side-head"><span>自选股</span><span class="cnt" id="sideCnt"></span></div>
+    <div class="side-head" id="sideHead">
+      <span class="stab on" id="stabList">自选股</span>
+      <span class="stab" id="stabNews">资讯 »</span>
+      <span class="cnt" id="sideCnt"></span>
+    </div>
     <div id="list"></div>
     <div class="side-foot" id="sideFoot"><div><b>菜单</b> 增删自选 · 置顶置底</div><div><b>OK</b> 分时↔K线</div></div>
   </aside>
@@ -243,7 +251,7 @@
     </div>
 
     <div id="tip">
-      <span><b>↑↓</b> 换股　<b>←→</b> 光标　<b>OK</b> 分时/K线　<b>菜单</b> 增删自选·检查更新·退出　<b>返回×2</b> 退出　<b>H</b> 帮助</span>
+      <span><b>↑↓</b> 换股　<b>←→</b> 光标　<b>OK</b> 分时/K线　<b>顶部↑</b> 进资讯　<b>菜单</b> 增删自选·更新·退出　<b>返回×2</b> 退出</span>
     </div>
   </main>
 </div>
@@ -2462,36 +2470,70 @@ function newsIsHot(t){
   return false;
 }
 
-/* 东财 7×24 快讯（返回 var ajaxResult={...}） */
-function newsEM1(ok, err){
-  var url = 'https://newsapi.eastmoney.com/kuaixun/v1/getlist_102_ajaxResult_50_1_.html?r='
-          + Math.random();
-  jsonpVar(url, 'ajaxResult', function(o){
+/* 通用 JSONP（自定义 callback 参数名） */
+function jsonpCb(makeUrl, onOk, onErr){
+  var name = '__jnws' + (++_seq) + '_' + (+new Date());
+  var script = document.createElement('script');
+  var finished = false;
+  var timer = setTimeout(function(){
+    if (finished) return;
+    finished = true; cleanup(); onErr && onErr(new Error('timeout'));
+  }, 9000);
+  function cleanup(){
+    clearTimeout(timer);
+    try { delete window[name]; } catch(e){ window[name] = undefined; }
+    if (script.parentNode) script.parentNode.removeChild(script);
+  }
+  window[name] = function(data){
+    if (finished) return;
+    finished = true; cleanup(); onOk && onOk(data);
+  };
+  script.onerror = function(){
+    if (finished) return;
+    finished = true; cleanup(); onErr && onErr(new Error('network'));
+  };
+  script.src = makeUrl(name);
+  document.head.appendChild(script);
+}
+
+function hhmm(sec){ return fmtHm(sec); }
+function fmtHm(sec){
+  var n = parseInt(sec, 10);
+  if (!isFinite(n) || n <= 0) return '--:--';
+  var d = new Date(n * 1000);
+  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+}
+
+/* ① 新浪财经 7×24 快讯（实测可用） */
+function newsSina724(ok, err){
+  jsonpCb(function(cb){
+    return 'https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=40&zhibo_id=152'
+         + '&tag_id=0&dire=f&dpc=1&type=1&callback=' + cb + '&_=' + (+new Date());
+  }, function(res){
     try {
-      var arr = o && o.Lives;
-      if (!arr || !arr.length){ err(); return; }
+      var list = res && res.result && res.result.data && res.result.data.feed && res.result.data.feed.list;
+      if (!list || !list.length){ err(); return; }
       var out = [];
-      for (var i = 0; i < arr.length; i++){
-        var it = arr[i];
-        var title = (it.title || '').replace(/<[^>]+>/g, '');
-        var dig = (it.digest || '').replace(/<[^>]+>/g, '');
-        if (!title) continue;
-        out.push({ t: (it.showtime || '').slice(11, 16) || (it.showtime || ''), full: it.showtime || '',
-                   title: title, dig: dig });
+      for (var i = 0; i < list.length; i++){
+        var it = list[i];
+        var txt = String(it.rich_text || '').replace(/<[^>]+>/g, '').trim();
+        if (!txt) continue;
+        var seg = txt.split(/[。；\n]/);
+        out.push({ t: String(it.create_time || '').slice(11, 16), full: it.create_time || '',
+                   title: seg[0] || txt, dig: seg.slice(1, 3).join('。') });
       }
       if (!out.length){ err(); return; }
-      ok(out, '东方财富 · 7×24快讯');
+      ok(out, '新浪财经 · 7×24快讯');
     } catch(e){ err(); }
   }, err);
 }
 
-/* 东财新闻列表（JSONP） */
-function newsEM2(ok, err){
-  var url = 'https://np-listapi.eastmoney.com/comm/web/getNewsByColumns'
-          + '?client=web&biz=web_news_col&column=745&order=1&needInteractData=0'
-          + '&page_index=1&page_size=30&fields=code,showTime,title,mediaName,summary,url'
-          + '&types=1,20&req_trace=' + (+new Date());
-  jsonp(url, function(res){
+/* ② 同花顺 7×24（实测可用） */
+function news10jqka(ok, err){
+  jsonpCb(function(cb){
+    return 'https://news.10jqka.com.cn/tapp/news/push/stock/?page=1&tag=&track=website'
+         + '&pagesize=40&callback=' + cb + '&_=' + (+new Date());
+  }, function(res){
     try {
       var list = res && res.data && res.data.list;
       if (!list || !list.length){ err(); return; }
@@ -2499,39 +2541,38 @@ function newsEM2(ok, err){
       for (var i = 0; i < list.length; i++){
         var it = list[i];
         if (!it.title) continue;
-        out.push({ t: (it.showTime || '').slice(11, 16), full: it.showTime || '',
-                   title: it.title, dig: it.summary || '' });
+        out.push({ t: hhmm(it.ctime), full: '', title: it.title,
+                   dig: String(it.digest || '').slice(0, 90) });
       }
       if (!out.length){ err(); return; }
-      ok(out, '东方财富 · 要闻');
+      ok(out, '同花顺 · 7×24快讯');
     } catch(e){ err(); }
   }, err);
 }
 
-/* 新浪 7×24（JSONP 变量式） */
-function newsSina(ok, err){
-  var url = 'https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=30&zhibo_id=152'
-          + '&tag_id=0&dire=f&dpc=1&type=1&_=' + (+new Date());
-  jsonp(url, function(res){
+/* ③ 新浪财经滚动要闻（实测可用） */
+function newsSinaRoll(ok, err){
+  jsonpCb(function(cb){
+    return 'https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&num=40&page=1'
+         + '&callback=' + cb + '&_=' + (+new Date());
+  }, function(res){
     try {
-      var list = res && res.result && res.result.data && res.result.data.feed && res.result.data.feed.list;
+      var list = res && res.result && res.result.data;
       if (!list || !list.length){ err(); return; }
       var out = [];
       for (var i = 0; i < list.length; i++){
         var it = list[i];
-        var txt = (it.rich_text || it.text || '').replace(/<[^>]+>/g, '');
-        if (!txt) continue;
-        var parts = txt.split(/[。；\n]/);
-        out.push({ t: (it.create_time || '').slice(11, 16), full: it.create_time || '',
-                   title: parts[0] || txt, dig: parts.slice(1, 3).join('。') });
+        if (!it.title) continue;
+        out.push({ t: hhmm(it.ctime), full: '', title: it.title,
+                   dig: String(it.intro || it.summary || '').slice(0, 90) });
       }
       if (!out.length){ err(); return; }
-      ok(out, '新浪财经 · 7×24');
+      ok(out, '新浪财经 · 要闻');
     } catch(e){ err(); }
   }, err);
 }
 
-/* 个股资讯：东财搜索（按股票名/代码） */
+/* ④ 个股资讯：东财搜索（实测可用） */
 function newsStockEM(ok, err){
   var it = state.list[state.idx];
   if (!it){ err(); return; }
@@ -2542,9 +2583,10 @@ function newsStockEM(ok, err){
     param: { cmsArticleWebOld: { searchScope: 'default', sort: 'time', pageIndex: 1,
              pageSize: 25, preTag: '', postTag: '' } }
   };
-  var url = 'https://search-api-web.eastmoney.com/search/jsonp?param='
-          + encodeURIComponent(JSON.stringify(param));
-  jsonp(url, function(res){
+  var q = encodeURIComponent(JSON.stringify(param));
+  jsonpCb(function(cb){
+    return 'https://search-api-web.eastmoney.com/search/jsonp?cb=' + cb + '&param=' + q;
+  }, function(res){
     try {
       var arr = res && res.result && res.result.cmsArticleWebOld;
       if (!arr || !arr.length){ err(); return; }
@@ -2554,8 +2596,8 @@ function newsStockEM(ok, err){
         if (!a.title) continue;
         var tt = String(a.title).replace(/<[^>]+>/g, '');
         var dt = String(a.date || '');
-        out.push({ t: dt.slice(5, 16) || dt, full: dt,
-                   title: tt, dig: String(a.content || '').replace(/<[^>]+>/g, '').slice(0, 90) });
+        out.push({ t: dt.slice(5, 16) || dt, full: dt, title: tt,
+                   dig: String(a.content || '').replace(/<[^>]+>/g, '').slice(0, 90) });
       }
       if (!out.length){ err(); return; }
       ok(out, '东方财富 · ' + (it.name || it.code) + ' 资讯');
@@ -2581,17 +2623,17 @@ function fetchNews(){
     });
     return;
   }
-  var order = ['em1', 'em2', 'sina'];
+  var order = ['sina724', 'jqka', 'sinaroll', 'emsearch'];
   if (NEWS_SRC){
     order = [NEWS_SRC];
-    ['em1', 'em2', 'sina'].forEach(function(k){ if (order.indexOf(k) < 0) order.push(k); });
+    ['sina724', 'jqka', 'sinaroll', 'emsearch'].forEach(function(k){ if (order.indexOf(k) < 0) order.push(k); });
   }
-  var fn = { em1: newsEM1, em2: newsEM2, sina: newsSina };
+  var fn = { sina724: newsSina724, jqka: news10jqka, sinaroll: newsSinaRoll, emsearch: newsStockEM };
   var idx = 0;
   function next(){
     if (idx >= order.length){
       state.newsBusy = false;
-      $('newsSrc').textContent = '三条资讯线路都取不到（网络问题）';
+      $('newsSrc').textContent = '资讯线路都取不到（网络问题），按 OK 重试';
       return;
     }
     var k = order[idx++];
@@ -2606,6 +2648,15 @@ function fetchNews(){
     }, next);
   }
   next();
+}
+
+/* 首页顶部 自选/资讯 标签的焦点与高亮 */
+state.tabFocus = false;
+state.tabSel = 0;
+
+function renderTabs(){
+  $('stabList').className = 'stab' + (state.tabSel === 0 ? ' on' : '') + (state.tabFocus && state.tabSel === 0 ? ' focus' : '');
+  $('stabNews').className = 'stab' + (state.tabSel === 1 ? ' on' : '') + (state.tabFocus && state.tabSel === 1 ? ' focus' : '');
 }
 
 function renderNews(){
@@ -2673,6 +2724,8 @@ function openNews(){
 }
 
 function closeNews(){
+  state.tabSel = 0; state.tabFocus = false;
+  if ($('stabList')) renderTabs();
   state.newsShow = false;
   $('news').className = '';
   clearInterval(state.newsTimer);
@@ -2733,6 +2786,21 @@ function onKey(e){
   var code = e.keyCode;
   var handled = true;
 
+  /* 顶部 自选/资讯 标签焦点 */
+  if (state.tabFocus){
+    if (code === 37){ state.tabSel = 0; renderTabs(); }
+    else if (code === 39){ state.tabSel = 1; renderTabs(); }
+    else if (code === 13){
+      if (state.tabSel === 1){ state.tabFocus = false; renderTabs(); openNews(); }
+      else { state.tabFocus = false; renderTabs(); }
+    }
+    else if (code === 40){ state.tabFocus = false; renderTabs(); }
+    else if (code === 27 || code === 8 || code === 461 || code === 10009){ state.tabFocus = false; renderTabs(); }
+    else return;
+    e.preventDefault();
+    return;
+  }
+
   /* 资讯页接管按键 */
   if (state.newsShow){
     if (code === 37) switchNewsMode('mkt');
@@ -2776,6 +2844,15 @@ function onKey(e){
       renderPad();
       if (numPad.buf.length === 6) setTimeout(submitPad, 120);
     } else return;
+    e.preventDefault();
+    return;
+  }
+
+  /* 列表顶部再按 ↑ 进入顶部标签 */
+  if (code === 38 && state.idx === 0 && !numPad.open){
+    state.tabFocus = true;
+    state.tabSel = 0;
+    renderTabs();
     e.preventDefault();
     return;
   }
@@ -2938,6 +3015,9 @@ function boot(){
   }, 60000);
 
   $('help').addEventListener('click', function(){ this.classList.remove('show'); });
+  if ($('stabNews')) $('stabNews').addEventListener('click', function(){ openNews(); });
+  if ($('stabList')) $('stabList').addEventListener('click', function(){ closeNews(); });
+  renderTabs();
 }
 
 
