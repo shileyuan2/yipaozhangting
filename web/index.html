@@ -152,6 +152,20 @@
 .s2bar .st{ color:#ff6b6b; font-weight:700; font-size:2.1rem; }
 .s2bar .tag{ color:#5c6b7f; }
 .s2bar .now{ color:#c7d0dc; }
+
+/* ===== 多股同屏 ===== */
+#grid{position:fixed;left:0;top:0;right:0;bottom:0;background:#000;display:none;flex-direction:column;z-index:60}
+#grid.on{display:flex}
+#gridBody{flex:1;display:grid;gap:6px;padding:6px;min-height:0}
+.gc{position:relative;background:#0a0b0d;border:2px solid #1b1d21;border-radius:6px;overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0}
+.gc.sel{border-color:#e8b100}
+.gc-h{display:flex;align-items:baseline;gap:8px;padding:4px 8px 0 8px;flex:0 0 auto;white-space:nowrap}
+.gc-n{font-size:20px;font-weight:700;color:#eee;overflow:hidden;text-overflow:ellipsis}
+.gc-s{font-size:12px;color:#6b7280}
+.gc-p{margin-left:auto;font-size:22px;font-weight:800;font-family:Menlo,monospace}
+.gc-pc{font-size:15px;font-weight:700;font-family:Menlo,monospace}
+.gc canvas{flex:1;width:100%;min-height:0}
+#gridFoot{flex:0 0 auto;height:34px;display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px;color:#8a8f98;background:#0a0b0d;border-top:1px solid #1b1d21}
 </style>
 </head>
 <body>
@@ -191,6 +205,11 @@
       <canvas id="cv"></canvas>
       <div id="s2bar" class="s2bar"></div>
       <div id="stat"></div>
+    </div>
+
+    <div id="grid">
+      <div id="gridBody"></div>
+      <div id="gridFoot"></div>
     </div>
 
     <div id="tip">
@@ -506,8 +525,10 @@ function saveStore(){
       all.push(rec);
       if (!it.preset) extra.push(rec);
     }
-    localStorage.setItem(STORE_KEY_FULL, JSON.stringify(all));
+    var jf = JSON.stringify(all);
+    localStorage.setItem(STORE_KEY_FULL, jf);
     localStorage.setItem(STORE_KEY, JSON.stringify(extra));
+    try { if (window.YPZT && window.YPZT.saveList) window.YPZT.saveList(jf); } catch(e){}
   } catch(e){}
 }
 
@@ -518,6 +539,17 @@ function buildList(){
     var raw = localStorage.getItem(STORE_KEY_FULL);
     if (raw) full = JSON.parse(raw);
   } catch(e){ full = null; }
+  if (!full || !full.length){
+    try {
+      if (window.YPZT && window.YPZT.loadList){
+        var spj = window.YPZT.loadList();
+        if (spj && spj.length > 2){
+          var arr = JSON.parse(spj);
+          if (arr && arr.length) full = arr;
+        }
+      }
+    } catch(e){}
+  }
   if (full && full.length){
     state.list = [];
     for (var k = 0; k < full.length; k++){
@@ -1799,6 +1831,284 @@ function isTradingNow(){
 }
 
 /* 供 Android 原生菜单调用 */
+
+/* =======================================================================
+   多股同屏（1 / 4 / 6 格）
+   ======================================================================= */
+state.grid = 1;        // 1=单屏 4=2x2 6=3x2
+state.gridShow = false;
+state.gridPage = 0;
+state.gridSel = 0;
+state.gridTrends = {};
+state.gridQuote = {};
+state.gridTimer = null;
+state.gridPend = false;
+
+function gridN(){ return state.grid === 6 ? 6 : (state.grid === 4 ? 4 : 1); }
+function gridCols(){ return state.grid === 6 ? 3 : (state.grid === 4 ? 2 : 1); }
+function gridRows(){ return state.grid === 6 ? 2 : (state.grid === 4 ? 2 : 1); }
+function gridPages(){ return Math.max(1, Math.ceil(state.list.length / gridN())); }
+function gridSlice(){
+  var n = gridN(), p = state.gridPage, out = [];
+  for (var i = p * n; i < Math.min((p + 1) * n, state.list.length); i++) out.push(state.list[i]);
+  return out;
+}
+
+function gridBuild(){
+  var body = $('gridBody');
+  body.style.gridTemplateColumns = 'repeat(' + gridCols() + ',1fr)';
+  body.style.gridTemplateRows = 'repeat(' + gridRows() + ',1fr)';
+  body.innerHTML = '';
+  var items = gridSlice();
+  for (var i = 0; i < items.length; i++){
+    var it = items[i];
+    var d = document.createElement('div');
+    d.className = 'gc' + (i === state.gridSel ? ' sel' : '');
+    d.setAttribute('data-i', i);
+    d.innerHTML = '<div class="gc-h"><span class="gc-n"></span><span class="gc-s"></span>'
+                + '<span class="gc-p mono">—</span><span class="gc-pc mono"></span></div><canvas></canvas>';
+    d.querySelector('.gc-n').textContent = it.name || it.code;
+    d.querySelector('.gc-s').textContent = it.sector || '';
+    body.appendChild(d);
+  }
+  var foot = $('gridFoot');
+  foot.innerHTML = '<span><b>←→↑↓</b> 选股·翻页</span><span><b>OK</b> 单屏看该股</span>'
+                 + '<span><b>菜单</b> 切换 1/4/6 格</span><span><b>返回</b> 回到单屏</span>';
+}
+
+function gridPaintCell(i){
+  var items = gridSlice(), it = items[i];
+  if (!it) return;
+  var cell = $('gridBody').children[i];
+  if (!cell) return;
+  cell.querySelector('.gc-n').textContent = it.name || it.code;
+  cell.querySelector('.gc-s').textContent = it.sector || '';
+  var q = state.gridQuote[it.code] || {};
+  var price = (q.price != null && q.price !== '-' && !isNaN(q.price)) ? +q.price : null;
+  var pct = (q.pct != null && q.pct !== '-' && !isNaN(q.pct)) ? +q.pct : null;
+  var pe = cell.querySelector('.gc-p'), pce = cell.querySelector('.gc-pc');
+  var col = pct == null ? '#ddd' : (pct > 0 ? '#ff4d4f' : (pct < 0 ? '#12b886' : '#ddd'));
+  pe.textContent = price == null ? '—' : price.toFixed(2);
+  pe.style.color = col;
+  pce.textContent = pct == null ? '' : ((pct > 0 ? '+' : '') + pct.toFixed(2) + '%');
+  pce.style.color = col;
+
+  var tr = state.gridTrends[it.code];
+  var cvs = cell.querySelector('canvas');
+  var W = cell.clientWidth, H = cell.clientHeight - 30;
+  if (W <= 0 || H <= 0) return;
+  if (cvs.width !== W || cvs.height !== H){ cvs.width = W; cvs.height = H; }
+  var g = cvs.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  if (!tr || !tr.pts || !tr.pts.length){
+    g.fillStyle = '#4b5563'; g.font = '13px sans-serif';
+    g.fillText('加载中…', 10, H / 2);
+    return;
+  }
+  var pts = tr.pts, pre = tr.preClose, i2;
+  var lo = pre, hi = pre;
+  for (i2 = 0; i2 < pts.length; i2++){
+    if (pts[i2].p > hi) hi = pts[i2].p;
+    if (pts[i2].p < lo) lo = pts[i2].p;
+  }
+  var pad = Math.max((hi - lo) * 0.12, pre * 0.0015);
+  hi += pad; lo -= pad;
+  var padL = 4, padR = 44, padT = 6, padB = 14;
+  var w = W - padL - padR, h = H - padT - padB;
+  var n = 242;
+  function X(k){ return padL + w * (k / (n - 1)); }
+  function Y(v){ return padT + h * (1 - (v - lo) / (hi - lo)); }
+
+  g.strokeStyle = '#2a2d33'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(padL, Y(pre)); g.lineTo(padL + w, Y(pre)); g.stroke();
+  g.setLineDash([]);
+
+  /* 面积 */
+  g.beginPath();
+  g.moveTo(X(0), Y(pts[0].p));
+  for (i2 = 1; i2 < pts.length; i2++) g.lineTo(X(i2), Y(pts[i2].p));
+  g.lineTo(X(pts.length - 1), padT + h); g.lineTo(X(0), padT + h); g.closePath();
+  var grad = g.createLinearGradient(0, padT, 0, padT + h);
+  grad.addColorStop(0, 'rgba(255,214,102,0.20)');
+  grad.addColorStop(1, 'rgba(255,214,102,0.02)');
+  g.fillStyle = grad; g.fill();
+
+  /* 分时线 */
+  g.beginPath();
+  g.moveTo(X(0), Y(pts[0].p));
+  for (i2 = 1; i2 < pts.length; i2++) g.lineTo(X(i2), Y(pts[i2].p));
+  g.strokeStyle = '#ffffff'; g.lineWidth = 1.6; g.stroke();
+
+  /* 均价线 */
+  g.beginPath();
+  var started = false;
+  for (i2 = 0; i2 < pts.length; i2++){
+    if (!pts[i2].avg) continue;
+    if (!started){ g.moveTo(X(i2), Y(pts[i2].avg)); started = true; }
+    else g.lineTo(X(i2), Y(pts[i2].avg));
+  }
+  g.strokeStyle = '#e8b100'; g.lineWidth = 1.2; g.stroke();
+
+  /* 右侧价格刻度 */
+  g.fillStyle = '#5b616b'; g.font = '11px Menlo,monospace';
+  g.fillText(hi.toFixed(2), padL + w + 4, padT + 18);
+  g.fillText(pre.toFixed(2), padL + w + 4, Y(pre) + 4);
+  g.fillText(lo.toFixed(2), padL + w + 4, padT + h - 1);
+  /* 时间刻度 */
+  g.fillStyle = '#3f444c';
+  g.fillText('9:30', padL, H - 3);
+  g.fillText('11:30/13:00', padL + w * 0.4, H - 3);
+  g.fillText('15:00', padL + w - 26, H - 3);
+}
+
+function gridFetchTrends(){
+  var items = gridSlice();
+  for (var i = 0; i < items.length; i++){
+    (function(it, idx){
+      fetchTrend(it.code, function(res){
+        state.gridTrends[it.code] = res;
+        if (state.gridShow) gridPaintCell(idx);
+      }, function(){});
+    })(items[i], i);
+  }
+}
+
+function gridRefreshQuotes(){
+  var items = gridSlice(), codes = [];
+  for (var i = 0; i < items.length; i++) codes.push(items[i].code);
+  if (!codes.length) return;
+  state.gridPend = true;
+  fetchQuotes(codes, function(map){
+    state.gridPend = false;
+    state.gridQuote = map || {};
+    if (!state.gridShow) return;
+    for (var k = 0; k < codes.length; k++) gridPaintCell(k);
+  }, function(){ state.gridPend = false; });
+}
+
+function gridTick(){
+  if (!state.gridShow) return;
+  gridRefreshQuotes();
+}
+
+function openGrid(n){
+  state.grid = (n === 4 || n === 6) ? n : 1;
+  if (state.grid === 1){ closeGrid(); return; }
+  state.gridShow = true;
+  state.gridPage = Math.min(state.gridPage, gridPages() - 1);
+  if (state.gridPage < 0) state.gridPage = 0;
+  state.gridSel = 0;
+  $('grid').className = 'on';
+  gridBuild();
+  gridRefreshQuotes();
+  gridFetchTrends();
+  clearInterval(state.gridTimer);
+  state.gridTimer = setInterval(function(){
+    if (!state.gridShow) return;
+    gridTick();
+    /* 交易时段内 15 秒重拉一次分时线 */
+    if (isTradingNow()) gridFetchTrends();
+  }, 3000);
+}
+
+function closeGrid(){
+  state.gridShow = false;
+  $('grid').className = '';
+  clearInterval(state.gridTimer);
+  state.gridTimer = null;
+}
+
+function gridMove(dx, dy){
+  var n = gridN(), items = gridSlice();
+  if (dx){
+    var sel = state.gridSel + dx;
+    if (sel < 0){
+      if (state.gridPage > 0){ state.gridPage--; gridBuild(); gridSelLast(); gridFetchTrends(); gridRefreshQuotes(); }
+      return;
+    }
+    if (sel >= Math.min(n, state.list.length - state.gridPage * n)){
+      if (state.gridPage < gridPages() - 1){ state.gridPage++; gridBuild(); state.gridSel = 0; gridBuild(); gridFetchTrends(); gridRefreshQuotes(); }
+      return;
+    }
+    state.gridSel = sel;
+  } else if (dy){
+    var cols = gridCols();
+    var next = state.gridSel + dy * cols;
+    var cnt = items.length;
+    if (next < 0 || next >= cnt) return;
+    state.gridSel = next;
+  }
+  var cells = $('gridBody').children;
+  for (var i = 0; i < cells.length; i++) cells[i].className = 'gc' + (i === state.gridSel ? ' sel' : '');
+}
+
+function gridSelLast(){
+  var cells = $('gridBody').children;
+  state.gridSel = Math.max(0, cells.length - 1);
+  for (var i = 0; i < cells.length; i++) cells[i].className = 'gc' + (i === state.gridSel ? ' sel' : '');
+}
+
+function gridOpenCurrent(){
+  var items = gridSlice(), it = items[state.gridSel];
+  if (!it) return;
+  for (var i = 0; i < state.list.length; i++){
+    if (state.list[i].code === it.code){ state.idx = i; break; }
+  }
+  closeGrid();
+  state.period = 0;
+  state.cursor = -1;
+  state.trend = null;
+  renderList();
+  renderHeader();
+  loadTrend(true);
+}
+
+function cycleGrid(){
+  var next = state.grid === 1 ? 4 : (state.grid === 4 ? 6 : 1);
+  if (next === 1){ closeGrid(); toast('单屏模式'); }
+  else { openGrid(next); toast(next + ' 格同屏（' + gridCols() + '×' + gridRows() + '）'); }
+}
+
+window.__tvGrid = function(){ cycleGrid(); };
+window.__tvGridN = function(n){ openGrid(n); };
+window.__tvGridClose = closeGrid;
+window.__tvDumpList = function(){
+  try {
+    var all = [];
+    for (var i = 0; i < state.list.length; i++){
+      var it = state.list[i];
+      all.push({ code: it.code, name: it.name, sector: it.sector,
+                 leader: !!it.leader, preset: !!it.preset });
+    }
+    var j = JSON.stringify(all);
+    if (window.YPZT && window.YPZT.saveList) window.YPZT.saveList(j);
+    return j;
+  } catch(e){ return '[]'; }
+};
+window.__tvApplyList = function(j){
+  try {
+    var arr = typeof j === 'string' ? JSON.parse(j) : j;
+    if (!arr || !arr.length) return;
+    var old = {};
+    for (var i = 0; i < state.list.length; i++) old[state.list[i].code] = state.list[i];
+    state.list = [];
+    for (var k = 0; k < arr.length; k++){
+      var f = arr[k];
+      if (!f || !f.code) continue;
+      var o = old[f.code] || {};
+      state.list.push({ code: f.code, name: f.name || f.code, sector: f.sector || '自选',
+                        leader: !!f.leader, preset: !!f.preset,
+                        price: o.price == null ? null : o.price,
+                        pct: o.pct == null ? null : o.pct });
+    }
+    state.idx = 0;
+    saveStore();
+    renderList(); renderHeader();
+    if (state.gridShow){ state.gridPage = 0; state.gridSel = 0; gridBuild(); gridFetchTrends(); gridRefreshQuotes(); }
+    loadTrend(true);
+  } catch(e){ toast('备份文件格式不对'); }
+};
+
 window.__tvOpenPad = openPad;
 window.__tvDeleteCurrent = deleteCurrent;
 window.__tvCheckUpdate = function(){
@@ -1842,6 +2152,20 @@ function toast(main, sub){
 function onKey(e){
   var code = e.keyCode;
   var handled = true;
+
+  /* 多股同屏接管方向键 */
+  if (state.gridShow){
+    if (code === 37) gridMove(-1, 0);
+    else if (code === 39) gridMove(1, 0);
+    else if (code === 38) gridMove(0, -1);
+    else if (code === 40) gridMove(0, 1);
+    else if (code === 13) gridOpenCurrent();
+    else if (code === 27 || code === 8 || code === 461 || code === 10009){ closeGrid(); }
+    else if (code === 77 || code === 82 || code === 46){ cycleGrid(); }
+    else return;
+    e.preventDefault();
+    return;
+  }
 
   /* 数字键盘浮层打开时接管方向键 */
   if (numPad.open){

@@ -27,6 +27,7 @@ import org.json.JSONObject;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -40,10 +41,10 @@ public class MainActivity extends Activity {
 
     /* ---- 更新线路 ---- */
     private static final String[] LINE_NAMES = {
-            "国内镜像 · jsDelivr",
-            "国内加速 · ghfast",
-            "GitHub 直连 · raw",
-            "GitHub Release"
+            "国内加速 · gh-proxy",
+            "GitHub 直连 · Release",
+            "国内备用 · ghfast",
+            "国内镜像 · jsDelivr"
     };
 
     private static final String APK_NAME = "yipaozhangting.apk";
@@ -123,6 +124,15 @@ public class MainActivity extends Activity {
         if (hasFocus) hideSystemUi();
     }
 
+    private long lastBack = 0L;
+
+    private void jsCall(final String js) {
+        try {
+            web.evaluateJavascript(js, null);
+        } catch (Exception ignored) {
+        }
+    }
+
     /* ==================== 按键转发 ==================== */
 
     @Override
@@ -133,6 +143,30 @@ public class MainActivity extends Activity {
             /* 菜单键：原生设置（更新 / 仓库） */
             if (code == KeyEvent.KEYCODE_MENU) {
                 showMenu();
+                return true;
+            }
+            /* 返回键：单击交给页面（关浮层/光标归位），2 秒内连按两次退出 */
+            if (code == KeyEvent.KEYCODE_BACK) {
+                if (e.getRepeatCount() >= 2) {          /* 长按返回 = 缩小 */
+                    jsCall("window.__tvZoom&&window.__tvZoom(-1)");
+                    return true;
+                }
+                if (e.getRepeatCount() == 0) {
+                    jsCall("window.__tvKey&&window.__tvKey(27)");
+                    long now = System.currentTimeMillis();
+                    if (now - lastBack < 2000) {
+                        finish();
+                    } else {
+                        lastBack = now;
+                        toast("再按一次【返回】退出");
+                    }
+                }
+                return true;
+            }
+            /* 长按 OK = 放大 K 线 */
+            if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)
+                    && e.getRepeatCount() >= 1) {
+                jsCall("window.__tvZoom&&window.__tvZoom(1)");
                 return true;
             }
             if (e.getRepeatCount() == 0 || isRepeatable(code)) {
@@ -173,6 +207,23 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void saveList(String json) {
+            try {
+                sp.edit().putString("list_json", json).apply();
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public String loadList() {
+            try {
+                return sp.getString("list_json", "");
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
         public void openSettings() {
             ui.post(new Runnable() {
                 public void run() {
@@ -186,7 +237,7 @@ public class MainActivity extends Activity {
 
     /** 返回 owner/repo，未配置返回 null */
     private String repoBase() {
-        String v = sp.getString("repo", "");
+        String v = sp.getString("repo", "shileyuan2/yipaozhangting");
         if (v == null) return null;
         v = v.trim();
         if (v.length() == 0) return null;
@@ -201,19 +252,20 @@ public class MainActivity extends Activity {
     private String[] manifestUrls(String base) {
         String ts = String.valueOf(System.currentTimeMillis());
         return new String[]{
-                "https://cdn.jsdelivr.net/gh/" + base + "@main/manifest.json?t=" + ts,
+                "https://gh-proxy.com/https://github.com/" + base + "/releases/latest/download/manifest.json?t=" + ts,
+                "https://github.com/" + base + "/releases/latest/download/manifest.json?t=" + ts,
                 "https://ghfast.top/https://raw.githubusercontent.com/" + base + "/main/manifest.json?t=" + ts,
-                "https://raw.githubusercontent.com/" + base + "/main/manifest.json?t=" + ts
+                "https://cdn.jsdelivr.net/gh/" + base + "@main/manifest.json?t=" + ts
         };
     }
 
     private String[] apkUrls(String base) {
         String ts = String.valueOf(System.currentTimeMillis());
         String[] all = new String[]{
-                "https://cdn.jsdelivr.net/gh/" + base + "@main/release/" + APK_NAME + "?t=" + ts,
+                "https://gh-proxy.com/https://github.com/" + base + "/releases/latest/download/" + APK_NAME + "?t=" + ts,
+                "https://github.com/" + base + "/releases/latest/download/" + APK_NAME + "?t=" + ts,
                 "https://ghfast.top/https://raw.githubusercontent.com/" + base + "/main/release/" + APK_NAME + "?t=" + ts,
-                "https://raw.githubusercontent.com/" + base + "/main/release/" + APK_NAME + "?t=" + ts,
-                "https://github.com/" + base + "/releases/latest/download/" + APK_NAME + "?t=" + ts
+                "https://cdn.jsdelivr.net/gh/" + base + "@main/release/" + APK_NAME + "?t=" + ts
         };
         String[] out = new String[all.length];
         for (int i = 0; i < all.length; i++) {
@@ -235,12 +287,17 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 JSONObject found = null;
+                int bestVc = -1;
                 String[] urls = manifestUrls(base);
                 for (int i = 0; i < urls.length; i++) {
                     JSONObject o = httpJson(urls[i]);
                     if (o != null) {
-                        found = o;
-                        break;
+                        int v = o.optInt("versionCode", 0);
+                        if (v > bestVc) {
+                            bestVc = v;
+                            found = o;
+                        }
+                        if (v > versionCode) break;
                     }
                 }
                 final JSONObject info = found;
@@ -257,6 +314,7 @@ public class MainActivity extends Activity {
                         int vc = info.optInt("versionCode", 0);
                         String vn = info.optString("versionName", "?");
                         if (vc > versionCode) {
+                            pendingSha = info.optString("sha256", "");
                             showUpdate(vn, info.optString("changelog", ""), vc);
                         } else if (manual) {
                             alert("已是最新版本",
@@ -267,6 +325,8 @@ public class MainActivity extends Activity {
             }
         }).start();
     }
+
+    private String pendingSha = "";
 
     private void showUpdate(final String vn, final String log, final int vc) {
         String msg = "当前版本  v" + versionName + "\n"
@@ -320,7 +380,7 @@ public class MainActivity extends Activity {
                 File out = new File(getFilesDir(), "update.apk");
                 String okLine = null;
                 for (int i = 0; i < urls.length && okLine == null; i++) {
-                    if (downloadOne(urls[i], out, pd)) {
+                    if (downloadOne(urls[i], out, pd) && shaMatch(out)) {
                         okLine = urlName(i);
                     }
                 }
@@ -344,6 +404,28 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    private boolean shaMatch(File f) {
+        if (pendingSha == null || pendingSha.length() == 0) return true;
+        FileInputStream in = null;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            in = new FileInputStream(f);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : md.digest()) sb.append(String.format("%02x", b));
+            return sb.toString().equalsIgnoreCase(pendingSha.trim());
+        } catch (Exception e) {
+            return true;
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private String urlName(int i) {
@@ -428,30 +510,61 @@ public class MainActivity extends Activity {
         final String base = repoBase();
         String repoShow = (base == null) ? "未设置" : base;
         final String[] items = new String[]{
-                "立即检查更新（当前 v" + versionName + "）",
-                "设置更新仓库（" + repoShow + "）",
+                "分时图 / K线 切换",
+                "下一个周期（日→周→月→分钟）",
+                "输入代码 加入自选",
+                "删除当前自选股",
+                "当前股 置顶",
+                "当前股 置底",
+                "K线放大",
+                "K线缩小",
+                "K线缩放复位",
+                "多股同屏（1 → 4 → 6 格）",
+                "备份自选股到文件",
+                "从备份恢复自选股",
+                "检查更新（当前 v" + versionName + "）",
                 "下载线路：切换下一线路（" + LINE_NAMES[lineIdx] + "）",
-                "手动打开下载页",
-                "关于"
+                "设置更新仓库（" + repoShow + "）",
+                "退出应用"
         };
         new AlertDialog.Builder(this)
                 .setTitle("一炮涨停")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
                         if (which == 0) {
-                            doCheck(true);
+                            jsCall("window.__tvToggleTrend&&window.__tvToggleTrend()");
                         } else if (which == 1) {
-                            askRepo();
+                            jsCall("window.__tvNextPeriod&&window.__tvNextPeriod()");
                         } else if (which == 2) {
+                            jsCall("window.__tvOpenPad&&window.__tvOpenPad()");
+                        } else if (which == 3) {
+                            askDelete();
+                        } else if (which == 4) {
+                            jsCall("window.__tvMoveTop&&window.__tvMoveTop()");
+                        } else if (which == 5) {
+                            jsCall("window.__tvMoveBottom&&window.__tvMoveBottom()");
+                        } else if (which == 6) {
+                            jsCall("window.__tvZoom&&window.__tvZoom(1)");
+                        } else if (which == 7) {
+                            jsCall("window.__tvZoom&&window.__tvZoom(-1)");
+                        } else if (which == 8) {
+                            jsCall("window.__tvZoomReset&&window.__tvZoomReset()");
+                        } else if (which == 9) {
+                            jsCall("window.__tvGrid&&window.__tvGrid()");
+                        } else if (which == 10) {
+                            exportList();
+                        } else if (which == 11) {
+                            importList();
+                        } else if (which == 12) {
+                            doCheck(true);
+                        } else if (which == 13) {
                             lineIdx = (lineIdx + 1) % LINE_NAMES.length;
                             sp.edit().putInt("line", lineIdx).apply();
                             toast("已切换到 " + LINE_NAMES[lineIdx]);
-                        } else if (which == 3) {
-                            if (base == null) {
-                                askRepo();
-                            } else {
-                                openUrl("https://github.com/" + base + "/releases");
-                            }
+                        } else if (which == 14) {
+                            askRepo();
+                        } else if (which == 15) {
+                            finish();
                         } else {
                             alert("关于",
                                     "一炮涨停 v" + versionName + "（build " + versionCode + "）\n\n"
@@ -466,11 +579,101 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private java.io.File backupFile() {
+        java.io.File dir = getExternalFilesDir(null);
+        if (dir == null) dir = getFilesDir();
+        return new java.io.File(dir, "一炮涨停_自选股备份.json");
+    }
+
+    private void exportList() {
+        jsCall("window.__tvDumpList&&window.__tvDumpList()");
+    }
+
+    private void afterExport(String json) {
+        final String data = json;
+        new Thread(new Runnable() {
+            public void run() {
+                String msg;
+                try {
+                    java.io.File f = backupFile();
+                    if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+                    fo.write(data.getBytes("UTF-8"));
+                    fo.close();
+                    msg = "已备份 " + data.length() + " 字节\n\n" + f.getAbsolutePath();
+                } catch (Exception e) {
+                    msg = "备份失败：" + e.getMessage();
+                }
+                final String m = msg;
+                ui.post(new Runnable() {
+                    public void run() {
+                        alert("自选股备份", m);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void importList() {
+        new Thread(new Runnable() {
+            public void run() {
+                String json = null;
+                try {
+                    java.io.File f = backupFile();
+                    if (f.exists()) {
+                        byte[] buf = new byte[(int) f.length()];
+                        java.io.FileInputStream in = new java.io.FileInputStream(f);
+                        int n = in.read(buf);
+                        in.close();
+                        json = new String(buf, 0, n, "UTF-8");
+                    }
+                } catch (Exception ignored) {
+                }
+                final String data = json;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (data == null) {
+                            alert("没有备份文件", "先点「备份自选股到文件」生成一份。\n\n" + backupFile().getAbsolutePath());
+                        } else {
+                            jsCall("window.__tvApplyList&&window.__tvApplyList(" + jsStr(data) + ")");
+                            toast("已从备份恢复自选股");
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String jsStr(String s) {
+        StringBuilder sb = new StringBuilder("'");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' || c == '\'') sb.append('\\').append(c);
+            else if (c == '\n') sb.append("\\n");
+            else if (c == '\r') sb.append("\\r");
+            else sb.append(c);
+        }
+        return sb.append("'").toString();
+    }
+
+    private void askDelete() {
+        new AlertDialog.Builder(this)
+                .setTitle("删除当前自选股")
+                .setMessage("确定把当前这只从自选股里删掉吗？\n（共 36 只内置，可随时用「输入代码」加回来）")
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        jsCall("window.__tvDeleteCurrent&&window.__tvDeleteCurrent()");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void askRepo() {
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
         et.setSingleLine(true);
-        String cur = sp.getString("repo", "");
+        String cur = sp.getString("repo", "shileyuan2/yipaozhangting");
         et.setText(cur);
         et.setHint("例如 yourname/yipaozhangting");
 
