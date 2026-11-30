@@ -1,27 +1,27 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.1",
+  "versionCode": 3,
+  "versionName": "1.0.2",
   "updated": "2026-11-30",
-  "changelog": "v1.0.1：内置仓库地址，装完即自动检查更新；修复镜像缓存导致误判“已是最新”；下载后按 SHA-256 校验，缓存旧包自动换线路重下。",
+  "changelog": "v1.0.2：更新线路改为「国内加速 gh-proxy + GitHub Release」优先，彻底避开镜像缓存滞后；内置仓库地址，装完零配置。",
   "size": 58286,
-  "sha256": "f8100a873a8911af500f4bb24e31daa37a682da23403e3e137afa701e9697dd3",
+  "sha256": "ecaf474f712f2de43fae35cc839ef2e54256638c81263ef019a676fbb4879fb0",
   "apk": "release/yipaozhangting.apk",
   "sources": [
     {
-      "name": "国内镜像 · jsDelivr",
-      "url": "https://cdn.jsdelivr.net/gh/shileyuan2/yipaozhangting@main/release/yipaozhangting.apk"
+      "name": "国内加速 · gh-proxy",
+      "url": "https://gh-proxy.com/https://github.com/shileyuan2/yipaozhangting/releases/latest/download/yipaozhangting.apk"
     },
     {
-      "name": "国内加速 · ghfast",
+      "name": "GitHub 直连 · Release",
+      "url": "https://github.com/shileyuan2/yipaozhangting/releases/latest/download/yipaozhangting.apk"
+    },
+    {
+      "name": "国内备用 · ghfast",
       "url": "https://ghfast.top/https://raw.githubusercontent.com/shileyuan2/yipaozhangting/main/release/yipaozhangting.apk"
     },
     {
-      "name": "GitHub 直连 · raw",
-      "url": "https://raw.githubusercontent.com/shileyuan2/yipaozhangting/main/release/yipaozhangting.apk"
-    },
-    {
-      "name": "GitHub Release",
-      "url": "https://github.com/shileyuan2/yipaozhangting/releases/latest/download/yipaozhangting.apk"
+      "name": "国内镜像 · jsDelivr",
+      "url": "https://cdn.jsdelivr.net/gh/shileyuan2/yipaozhangting@main/release/yipaozhangting.apk"
     }
   ]
 }
