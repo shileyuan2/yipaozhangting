@@ -2,7 +2,7 @@
 
 电视大屏 A 股 K 线看盘 App。遥控器操作，行情来自东方财富公开接口，自带 GitHub / 国内镜像双线路自动更新。
 
-![版本](https://img.shields.io/badge/version-1.0.0-red)
+![版本](https://img.shields.io/badge/version-1.0.2-red)
 
 ## 下载安装
 
@@ -44,7 +44,6 @@ App 启动 4 秒后会自动检查一次，也可以在菜单里手动检查。
 
 | 线路 | 地址 |
 |---|---|
-| 国内镜像 · jsDelivr | `cdn.jsdelivr.net/gh/{owner}/{repo}@main/...` |
 | 国内加速 · ghfast | `ghfast.top/https://raw.githubusercontent.com/...` |
 | GitHub 直连 | `raw.githubusercontent.com/...` |
 | GitHub Release | `github.com/{owner}/{repo}/releases/latest/download/...` |
@@ -75,3 +74,15 @@ android/               安卓工程（无 Gradle，aapt2 + javac + d8 直接编�
 ## 说明
 
 行情数据来自东方财富公开接口，仅供个人看盘参考，不构成投资建议。本 App 不含交易功能。
+
+## 更新线路（v1.0.2 起）
+
+| 顺序 | 线路 | URL 形态 |
+|---|---|---|
+| 1 | 国内加速 · gh-proxy | `https://gh-proxy.com/https://github.com/shileyuan2/yipaozhangting/releases/latest/download/...` |
+| 2 | GitHub 直连 · Release | `https://github.com/shileyuan2/yipaozhangting/releases/latest/download/...` |
+| 3 | 国内备用 · ghfast | `https://ghfast.top/https://raw.githubusercontent.com/.../main/...` |
+| 4 | 国内镜像 · jsDelivr | `https://cdn.jsdelivr.net/gh/shileyuan2/yipaozhangting@main/...` |
+
+说明：1、2 走 Release 资产，不存在 CDN 缓存滞后；3、4 为兜底，可能滞后数小时。
+App 会遍历全部线路取最大 versionCode，并对下载包做 SHA-256 校验，不符自动换下一条。
