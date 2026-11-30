@@ -1184,7 +1184,7 @@ function startAmtLoop(){
   }
   amtTick();
   if (state.amtTimer) return;
-  state.amtTimer = setInterval(amtTick, 3000);
+  state.amtTimer = setInterval(amtTick, 5000);
 }
 
 /* =======================================================================
@@ -1293,16 +1293,22 @@ function loadTrend(force){
     state.loading = false;
     if (!it.name || it.name === reqCode) it.name = res.name || reqCode;
     state.lastUpdate = nowTime();
-    $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · 分时 · 0.4s';
+    $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · 分时 · ' + (state.trendDelay / 1000).toFixed(1) + 's';
 
     /* 数据未变化则只更新时间，不重绘（省电、防闪烁） */
     var lp = res.pts[res.pts.length - 1];
     var key = reqCode + '|' + res.pts.length + '|' + lp.p + '|' + lp.v;
     if (key === state.trendKey && state.trend && state.trend.pts && state.trend.pts.length){
       state.trend = res;
+      /* 数据没动：逐级退避 2s → 3s → 5s */
+      state.trendMiss++;
+      state.trendDelay = state.trendMiss <= 2 ? 2000 : (state.trendMiss <= 5 ? 3000 : 5000);
       loadDetails(false);
       return;
     }
+    /* 拿到新数据：立刻提速到 1.5 秒 */
+    state.trendMiss = 0;
+    state.trendDelay = 1500;
     state.trendKey = key;
     loadDetails(false);
     renderS2Bar();
@@ -3073,17 +3079,24 @@ function boot(){
 
   setInterval(refreshQuotes, 10000);          /* 自选股列表行情 20 秒 */
 
-  /* 分时：盘中 1 秒刷新（含逐笔），盘后 60 秒兜底 */
-  /* 快速轮询：分时 400ms 一次（有变化才重绘），逐笔每 3 拍一次≈1.2s */
-  var _tick = 0;
-  setInterval(function(){
-    if (!isTrend()) return;
-    if (!isTradingNow()) return;
-    if (document.hidden) return;
-    _tick++;
-    loadTrend(true);
-    if (_tick % 3 === 0) loadDetails(false);
-  }, 400);
+  /* 分时：自适应节流轮询。有新数据就提速，数据不动就退避，避免被东财限流 */
+  state.trendDelay = 2000;    /* 当前间隔（毫秒） */
+  state.trendMiss  = 0;       /* 连续几次没拿到新数据 */
+  state.trendT = null;
+  function scheduleTrend(){
+    clearTimeout(state.trendT);
+    var d = state.trendDelay;
+    if (!isTrend() || !isTradingNow() || document.hidden) d = 15000;
+    state.trendT = setTimeout(tickTrend, d);
+  }
+  function tickTrend(){
+    if (isTrend() && isTradingNow() && !document.hidden){
+      loadTrend(true);
+      if (state.trendMiss % 2 === 0) loadDetails(false);   /* 逐笔跟着走，约 2 拍一次 */
+    }
+    scheduleTrend();
+  }
+  scheduleTrend();
 
   setInterval(function(){
     if (isTrend()){ if (!isTradingNow()) loadTrend(true); }
