@@ -57,15 +57,24 @@
   /* ---------------- 右侧主区 ---------------- */
   #main{ flex:1; display:flex; flex-direction:column; height:100%; min-width:0; }
   #hd{
-    flex:0 0 15rem; height:15rem; padding:0 2.4rem;
-    display:flex; align-items:center; justify-content:space-between;
+    flex:0 0 17rem; height:17rem; padding:.8rem 2.4rem 0;
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
     border-bottom:1px solid #1b2431; background:#0a0f15;
   }
-  .h-l{ display:flex; flex-direction:column; justify-content:center; min-width:0; }
+  .h-l{ display:flex; flex-direction:column; justify-content:center; min-width:0; max-width:66rem; }
   .h-name{ font-size:4rem; font-weight:700; color:#f2f6fc; line-height:1.1; letter-spacing:.05rem; }
   .h-sub{ display:flex; align-items:center; gap:1.2rem; margin-top:.9rem; }
   .h-code{ font-size:2.1rem; color:#5c6b7f; font-variant-numeric:tabular-nums; }
   .h-tag{ font-size:1.85rem; color:#93a2b5; border:1px solid #2a3644; border-radius:.5rem; padding:.2rem 1rem; }
+  .h-sub{ display:flex; align-items:center; gap:1rem; flex-wrap:nowrap; overflow:hidden; }
+  .h-tag{ white-space:nowrap; flex:0 0 auto; display:none; }
+  #hdTags{ flex:0 0 100%; order:9; display:flex; align-items:center; gap:.6rem;
+           height:3.4rem; overflow:hidden; margin-top:-.2rem; }
+  .htag{ font-size:1.6rem; line-height:1.6; padding:.15rem .8rem; border-radius:.45rem;
+         background:#141c28; border:1px solid #22303f; color:#9fb0c6; white-space:nowrap; }
+  .htag.up{ color:#ff7b7b; border-color:#4a2226; background:#1d1416; }
+  .htag.down{ color:#4ecfa8; border-color:#16342c; background:#0f1a17; }
+  .htag i{ font-style:normal; margin-left:.4rem; font-size:1.45rem; opacity:.9; }
 
   .h-mid{ display:flex; align-items:baseline; gap:2rem; margin-left:3rem; }
   .h-price{ font-size:7.6rem; font-weight:700; line-height:1; font-variant-numeric:tabular-nums;
@@ -74,7 +83,8 @@
   .h-pct{ font-size:3.4rem; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.2; }
   .h-chg{ font-size:2.2rem; font-variant-numeric:tabular-nums; margin-top:.4rem; }
 
-  .h-oh{ display:flex; gap:2.6rem; margin-left:auto; }
+  .h-oh{ display:flex; gap:2.4rem; margin-left:auto; flex:0 0 auto; }
+  .oh-v{ white-space:nowrap; }
   .oh-item{ display:flex; flex-direction:column; align-items:flex-start; }
   .oh-k{ font-size:1.7rem; color:#4c5a6b; }
   .oh-v{ font-size:2.5rem; font-variant-numeric:tabular-nums; margin-top:.5rem; color:#d5dee9; }
@@ -179,6 +189,16 @@
 .gc canvas{flex:1;width:100%;min-height:0}
 #gridFoot{flex:0 0 auto;height:34px;display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px;color:#8a8f98;background:#0a0b0d;border-top:1px solid #1b1d21}
 
+/* ===== 资金流向入口按钮 ===== */
+.fund-btn{ display:flex; align-items:center; gap:.9rem; margin:.2rem .8rem .9rem; padding:1.05rem 1.2rem;
+  border-radius:.8rem; background:linear-gradient(90deg,#13233c,#0d1626); border:1px solid #1e3252;
+  color:#a8c4ea; font-size:1.95rem; font-weight:600; white-space:nowrap; overflow:hidden; }
+.fund-btn .fb-ico{ color:#4d8bff; font-size:2.1rem; }
+.fund-btn .fb-k{ margin-left:auto; font-size:1.45rem; color:#5c7ba6; letter-spacing:.05rem; }
+.fund-btn.focus{ background:linear-gradient(90deg,#1d4ed8,#1a3fa8); border-color:#5c95ff; color:#fff;
+  box-shadow:0 0 0 .2rem rgba(77,139,255,.45); }
+.fund-btn.focus .fb-k{ color:#d7e5ff; }
+
 /* ===== 资金流向页 ===== */
 #fund{position:fixed;left:0;top:0;right:0;bottom:0;background:#07080a;display:none;flex-direction:column;z-index:62}
 #fund.on{display:flex}
@@ -212,7 +232,8 @@
       <span class="stab" id="stabNews">资金 »</span>
       <span class="cnt" id="sideCnt"></span>
     </div>
-    <div id="list"></div>
+    <div id="fundBtn" class="fund-btn"><span class="fb-ico">▤</span>资金流向<span class="fb-k">OK 打开</span></div>
+      <div id="list"></div>
     <div class="side-foot" id="sideFoot"><div><b>菜单</b> 增删自选 · 置顶置底</div><div><b>OK</b> 分时↔K线</div></div>
   </aside>
 
@@ -223,6 +244,7 @@
         <div class="h-sub">
           <span class="h-code" id="hdCode">—</span>
           <span class="h-tag" id="hdTag">—</span>
+
         </div>
       </div>
       <div class="h-mid">
@@ -240,6 +262,7 @@
         <div class="oh-item"><span class="oh-k">量</span><span class="oh-v" id="ohV">—</span></div>
         <div class="oh-item"><span class="oh-k">额</span><span class="oh-v" id="ohA">—</span></div>
       </div>
+      <div id="hdTags"></div>
     </header>
 
     <div id="chartWrap">
@@ -264,7 +287,7 @@
     </div>
 
     <div id="tip">
-      <span><b>↑↓</b> 换股　<b>←→</b> 光标　<b>OK</b> 分时/K线　<b>顶部↑</b> 进资金　<b>菜单</b> 增删自选·更新·退出　<b>返回×2</b> 退出</span>
+      <span><b>↑↓</b> 换股　<b>←→</b> 光标　<b>OK</b> 分时/K线　<b>顶部↑</b>＝资金流向　<b>菜单</b> 增删自选·更新·退出　<b>返回×2</b> 退出</span>
     </div>
   </main>
 </div>
@@ -831,6 +854,17 @@ function renderHeader(){
   $('hdCode').textContent = it.code;
   $('hdTag').textContent = it.sector || '—';
 
+  /* 行业/概念标签：切换股票时按需拉一次 */
+  if (state.tagCode !== it.code){
+    state.tagCode = it.code;
+    var cachedTags = TAGS_CACHE[it.code];
+    renderTags(cachedTags ? cachedTags.list : null);
+    var tagReqCode = it.code;
+    fetchTags(tagReqCode, it.sec, function(list){
+      if (state.list[state.idx] && state.list[state.idx].code === tagReqCode) renderTags(list);
+    });
+  }
+
   if (isTrend()){
     var tp = (state.trend && state.trend.pts) || [];
     var pre = (state.trend && state.trend.preClose) || 0;
@@ -1065,6 +1099,73 @@ function renderS2Bar(){
     + '<span class="now">现价 ' + last.toFixed(2) + (hit ? '　⚠ 已破止损' : '') + '</span>'
     + '<span class="tag">按现价计</span>';
   el.classList.add('show');
+}
+
+/* =======================================================================
+   行业/概念标签（东财板块归属）
+   ======================================================================= */
+var TAGS_CACHE = {};      /* code -> {list, at} */
+
+function tagsStoreKey(code){ return 'ypzt:tags:' + code; }
+function tagsLoad(code){
+  try {
+    var raw = localStorage.getItem(tagsStoreKey(code));
+    if (!raw) return null;
+    var o = JSON.parse(raw);
+    if (!o || o.day !== todayStr() || !o.list) return null;
+    return o.list;
+  } catch(e){ return null; }
+}
+function tagsSave(code, list){
+  try { localStorage.setItem(tagsStoreKey(code), JSON.stringify({ day: todayStr(), list: list })); } catch(e){}
+}
+
+function fetchTags(code, sec, cb){
+  var c = TAGS_CACHE[code];
+  if (c && (Date.now() - c.at) < 6 * 3600 * 1000){ cb(c.list); return; }
+  var cached = tagsLoad(code);
+  if (cached){ TAGS_CACHE[code] = { list: cached, at: Date.now() }; cb(cached); return; }
+
+  var url = 'https://push2.eastmoney.com/api/qt/slist/get'
+          + '?spt=1&fltt=2&invt=2&fields=f12,f13,f14,f3'
+          + '&secid=' + (sec || secidOf(code))
+          + '&pn=1&pz=30&po=1&np=1&ut=' + EM_UT + '&fid=f3';
+  jsonp(url, function(res){
+    var list = [], diff = res && res.data && res.data.diff;
+    if (diff && diff.length){
+      for (var i = 0; i < diff.length && list.length < 12; i++){
+        var it = diff[i];
+        if (!it || !it.f14) continue;
+        var nm = String(it.f14);
+        if (nm.length > 8) continue;
+        var pct = (it.f3 === '-' || it.f3 === undefined) ? null : Number(it.f3);
+        list.push({ n: nm, p: pct });
+      }
+    }
+    if (list.length){
+      TAGS_CACHE[code] = { list: list, at: Date.now() };
+      tagsSave(code, list);
+      cb(list);
+      return;
+    }
+    cb(null);
+  }, function(){ cb(null); });
+}
+
+function renderTags(list){
+  var el = $('hdTags');
+  if (!el) return;
+  if (!list || !list.length){ el.innerHTML = ''; return; }
+  var html = '', n = Math.min(list.length, 10), i;
+  for (i = 0; i < n; i++){
+    var it = list[i];
+    var cls = (it.p === null || it.p === undefined || isNaN(it.p)) ? '' : (it.p > 0 ? ' up' : (it.p < 0 ? ' down' : ''));
+    html += '<span class="htag' + cls + '">' + esc(it.n)
+          + (it.p === null || it.p === undefined || isNaN(it.p) ? '' : '<i>' + (it.p > 0 ? '+' : '') + it.p.toFixed(2) + '%</i>')
+          + '</span>';
+  }
+  if (list.length > n) html += '<span class="htag">+' + (list.length - n) + '</span>';
+  el.innerHTML = html;
 }
 
 /* =======================================================================
@@ -1387,6 +1488,36 @@ function drawTrend(W, H){
     ctx.fillText(val.toFixed(2), padL + plotW + 8, y2 + FSS * 0.35);
     ctx.fillStyle = COL.faint;
     ctx.fillText((pct >= 0 ? '+' : '') + pct.toFixed(2) + '%', padL + 4, y2 + FSS * 0.35);
+  }
+
+  /* ---- 区域最高 / 最低 ---- */
+  var vHi = -Infinity, vLo = Infinity, iHi = 0, iLo = 0;
+  for (i = 0; i < pts.length; i++){
+    if (pts[i].p > vHi){ vHi = pts[i].p; iHi = i; }
+    if (pts[i].p < vLo){ vLo = pts[i].p; iLo = i; }
+  }
+  function drawExtreme(x, y, val, label, color, tTxt){
+    ctx.save();
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.5; ctx.setLineDash([3, 5]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, Math.round(y) + 0.5); ctx.lineTo(padL + plotW, Math.round(y) + 0.5); ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.font = '600 ' + FSS + 'px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    var txt = label + ' ' + val.toFixed(2) + (tTxt ? '　' + tTxt : '');
+    var tw2 = ctx.measureText(txt).width;
+    var bx = Math.min(Math.max(x - tw2 / 2, padL + 2), padL + plotW - tw2 - 8);
+    var by = (label === '最高') ? Math.min(padT + priceH - FSS * 1.3, y + FSS * 0.25)
+                                : Math.max(padT, y - FSS * 1.55);
+    ctx.fillStyle = 'rgba(7,10,14,.88)';
+    ctx.fillRect(bx - 5, by, tw2 + 10, FSS * 1.35);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(txt, bx, by + FSS * 0.12);
+    ctx.restore();
+  }
+  if (isFinite(vHi) && pts.length){
+    drawExtreme(X(iHi), Y(vHi), vHi, '最高', COL.up, pts[iHi].t);
+    drawExtreme(X(iLo), Y(vLo), vLo, '最低', COL.down, pts[iLo].t);
   }
 
   /* 分时线 */
@@ -1821,6 +1952,36 @@ function draw(){
              + '   DEA ' + deaArr[lastIdx].toFixed(2)
              + '   MACD ' + macdArr[lastIdx].toFixed(2),
              padL + 6, yMacd + FSS);
+
+  /* ---- 区域最高 / 最低（当前可视区间）---- */
+  var vHi = -Infinity, vLo = Infinity, iHi = 0, iLo = 0;
+  for (i = 0; i < vis.length; i++){
+    if (vis[i].h > vHi){ vHi = vis[i].h; iHi = i; }
+    if (vis[i].l < vLo){ vLo = vis[i].l; iLo = i; }
+  }
+  function drawExtreme(x, y, val, label, color, dateTxt){
+    ctx.save();
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.5; ctx.setLineDash([3, 5]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, Math.round(y) + 0.5); ctx.lineTo(padL + plotW, Math.round(y) + 0.5); ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.font = '600 ' + FSS + 'px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    var txt = label + ' ' + fmtPrice(val) + (dateTxt ? '　' + dateTxt : '');
+    var tw2 = ctx.measureText(txt).width;
+    var bx = Math.min(Math.max(x - tw2 / 2, padL + 2), padL + plotW - tw2 - 8);
+    var by = (label === '最高') ? Math.min(yMain + hMain - FSS * 1.3, y + FSS * 0.25)
+                                : Math.max(padT, y - FSS * 1.55);
+    ctx.fillStyle = 'rgba(7,10,14,.88)';
+    ctx.fillRect(bx - 5, by, tw2 + 10, FSS * 1.35);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(txt, bx, by + FSS * 0.12);
+    ctx.restore();
+  }
+  if (isFinite(vHi) && vis.length){
+    drawExtreme(xOf(iHi), yOf(vHi, yMain, hMain), vHi, '最高', COL.up, shortDate(vis[iHi].d));
+    drawExtreme(xOf(iLo), yOf(vLo, yMain, hMain), vLo, '最低', COL.down, shortDate(vis[iLo].d));
+  }
 
   /* ---- 十字光标 ---- */
   var cur = state.cursor;
@@ -2795,6 +2956,12 @@ function renderTabs(){
   b.className = 'stab' + (state.tabSel === 1 ? ' on' : '') + (state.tabFocus && state.tabSel === 1 ? ' focus' : '');
 }
 
+state.fundFocus = false;
+function renderFundBtn(){
+  var el = $('fundBtn');
+  if (el) el.className = 'fund-btn' + (state.fundFocus ? ' focus' : '');
+}
+
 function openFund(){
   state.fundShow = true;
   state.tabSel = 1; state.tabFocus = false;
@@ -2867,6 +3034,16 @@ function onKey(e){
   var code = e.keyCode;
   var handled = true;
 
+  /* 资金入口按钮获得焦点 */
+  if (state.fundFocus){
+    if (code === 40){ state.fundFocus = false; renderFundBtn(); markActive(); }
+    else if (code === 13){ state.fundFocus = false; renderFundBtn(); openFund(); }
+    else if (code === 27 || code === 8 || code === 461 || code === 10009){ state.fundFocus = false; renderFundBtn(); }
+    else return;
+    e.preventDefault();
+    return;
+  }
+
   /* 顶部 自选/资讯 标签焦点 */
   if (state.tabFocus){
     if (code === 37){ state.tabSel = 0; renderTabs(); }
@@ -2930,11 +3107,10 @@ function onKey(e){
     return;
   }
 
-  /* 列表顶部再按 ↑ 进入顶部标签 */
+  /* 列表顶部再按 ↑ 落到「资金流向」按钮 */
   if (code === 38 && state.idx === 0 && !numPad.open){
-    state.tabFocus = true;
-    state.tabSel = 0;
-    renderTabs();
+    state.fundFocus = true;
+    renderFundBtn();
     e.preventDefault();
     return;
   }
