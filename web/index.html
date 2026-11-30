@@ -337,39 +337,134 @@ var PERIODS = [
   { klt:'5',   name:'5分'   }
 ];
 
-function fetchKline(code, klt, limit, onOk, onErr){
+/* ---------- 通用：变量式 JSONP（新浪/腾讯这种 var x=(...) 形式）---------- */
+function jsonpVar(url, varName, onOk, onErr){
+  var finished = false;
+  var script = document.createElement('script');
+  var timer = setTimeout(function(){
+    if (finished) return;
+    finished = true; cleanup(); onErr && onErr(new Error('timeout'));
+  }, 9000);
+  function cleanup(){
+    clearTimeout(timer);
+    try { delete window[varName]; } catch(e){ window[varName] = undefined; }
+    if (script.parentNode) script.parentNode.removeChild(script);
+  }
+  script.onload = function(){
+    if (finished) return;
+    var v = window[varName];
+    if (v == null){ finished = true; cleanup(); onErr && onErr(new Error('empty')); return; }
+    finished = true; cleanup(); onOk && onOk(v);
+  };
+  script.onerror = function(){
+    if (finished) return;
+    finished = true; cleanup(); onErr && onErr(new Error('network'));
+  };
+  script.src = url;
+  document.head.appendChild(script);
+}
+
+function mktPrefix(code){
+  var c = code.charAt(0);
+  if (c === '6' || c === '5' || c === '9') return 'sh';
+  if (c === '4' || c === '8') return 'bj';
+  return 'sz';
+}
+
+/* ---------- 东财 K 线 ---------- */
+function fetchKlineEM(code, klt, limit, ok, err){
   var url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
           + '?secid=' + secidOf(code)
           + '&ut=' + EM_UT
           + '&fields1=f1,f2,f3,f4,f5,f6'
           + '&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'
           + '&klt=' + klt + '&fqt=1&beg=0&end=20500101&lmt=' + limit;
-
   jsonp(url, function(res){
-    if (!res || !res.data || !res.data.klines || !res.data.klines.length){
-      onErr && onErr(new Error('empty'));
-      return;
-    }
-    var bars = [];
-    for (var i = 0; i < res.data.klines.length; i++){
+    if (!res || !res.data || !res.data.klines || !res.data.klines.length){ err(); return; }
+    var bars = [], i;
+    for (i = 0; i < res.data.klines.length; i++){
       var p = res.data.klines[i].split(',');
-      bars.push({
-        d: p[0],
-        o: parseFloat(p[1]),
-        c: parseFloat(p[2]),
-        h: parseFloat(p[3]),
-        l: parseFloat(p[4]),
-        v: parseFloat(p[5]),
-        a: parseFloat(p[6]),
-        pct: parseFloat(p[8])
-      });
+      bars.push({ d: p[0], o: +p[1], c: +p[2], h: +p[3], l: +p[4],
+                  v: +p[5], a: +p[6], pct: +p[8] });
     }
-    onOk && onOk({
-      code: res.data.code,
-      name: res.data.name,
-      bars: bars
-    });
-  }, onErr);
+    ok({ code: res.data.code, name: res.data.name, bars: bars });
+  }, err);
+}
+
+/* ---------- 新浪 K 线（备用，已验证可用）---------- */
+var SINA_SCALE = { '101': 240, '102': 1200, '103': 7200, '60': 60, '30': 30, '15': 15, '5': 5 };
+function fetchKlineSina(code, klt, limit, ok, err){
+  var scale = SINA_SCALE[String(klt)];
+  if (!scale){ err(); return; }
+  var vn = '__sina_k_' + (+new Date()) + '_' + Math.floor(Math.random() * 1e6);
+  var url = 'https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20' + vn + '=/CN_MarketDataService.getKLineData'
+          + '?symbol=' + mktPrefix(code) + code + '&scale=' + scale + '&ma=no&datalen=' + limit;
+  jsonpVar(url, vn, function(arr){
+    if (!arr || !arr.length){ err(); return; }
+    var bars = [], i;
+    for (i = 0; i < arr.length; i++){
+      var b = arr[i];
+      if (!b || !b.day) continue;
+      var c0 = +b.close;
+      if (!isFinite(c0)) continue;
+      bars.push({ d: b.day, o: +b.open, c: c0, h: +b.high, l: +b.low,
+                  v: +b.volume, a: 0, pct: null });
+    }
+    if (!bars.length){ err(); return; }
+    ok({ code: code, name: '', bars: bars });
+  }, err);
+}
+
+/* ---------- 腾讯 K 线（第二备用）---------- */
+var TX_KLT = { '101': 'day', '102': 'week', '103': 'month', '60': 'm60', '30': 'm30', '15': 'm15', '5': 'm5' };
+function fetchKlineTX(code, klt, limit, ok, err){
+  var per = TX_KLT[String(klt)];
+  if (!per){ err(); return; }
+  var sym = mktPrefix(code) + code;
+  var vn = '__tx_k_' + (+new Date()) + '_' + Math.floor(Math.random() * 1e6);
+  var url = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='
+          + sym + ',' + per + ',,,' + limit + ',qfq&_var=' + vn;
+  jsonpVar(url, vn, function(o){
+    try {
+      var d = o && o.data && o.data[sym];
+      var arr = d && (d['qfq' + per] || d[per]);
+      if (!arr || !arr.length){ err(); return; }
+      var bars = [], i;
+      for (i = 0; i < arr.length; i++){
+        var b = arr[i];
+        if (!b || !b[0]) continue;
+        var c0 = +b[2];
+        if (!isFinite(c0)) continue;
+        bars.push({ d: b[0], o: +b[1], c: c0, h: +b[3], l: +b[4],
+                    v: (+b[5]) * 100, a: 0, pct: null });
+      }
+      if (!bars.length){ err(); return; }
+      ok({ code: code, name: '', bars: bars });
+    } catch(e){ err(); }
+  }, err);
+}
+
+/* ---------- K 线多源自动切换：东财 → 新浪 → 腾讯 ---------- */
+var KLINE_SRC = '';         /* 记住本机可用的源，避免每次都试错 */
+var KLINE_SRC_NAME = { em: '东方财富', sina: '新浪财经', tx: '腾讯财经' };
+function fetchKline(code, klt, limit, onOk, onErr){
+  var order = ['em', 'sina', 'tx'];
+  if (KLINE_SRC){
+    order = [KLINE_SRC];
+    for (var i = 0; i < 3; i++){ if (order.indexOf(['em','sina','tx'][i]) < 0) order.push(['em','sina','tx'][i]); }
+  }
+  var fn = { em: fetchKlineEM, sina: fetchKlineSina, tx: fetchKlineTX };
+  var idx = 0;
+  function next(){
+    if (idx >= order.length){ onErr && onErr(new Error('all-sources-failed')); return; }
+    var k = order[idx++];
+    fn[k](code, klt, limit, function(res){
+      KLINE_SRC = k;
+      res.src = KLINE_SRC_NAME[k];
+      onOk(res);
+    }, next);
+  }
+  next();
 }
 
 /* 批量实时行情 */
@@ -802,24 +897,63 @@ function resizeCanvas(){
    ======================================================================= */
 var ATR_CACHE = {};      /* code -> {atr:绝对ATR, at:时间} */
 
+var ATR_FAIL = {};      /* code -> {at:时间} 取不到时退避，避免每秒狂刷 */
+function atrStoreKey(code){ return 'ypzt:atr:' + code; }
+function atrLoad(code){
+  try {
+    var j = localStorage.getItem(atrStoreKey(code));
+    if (!j) return null;
+    var o = JSON.parse(j);
+    if (o && o.atr && o.day === todayStr()) return o.atr;
+  } catch(e){}
+  return null;
+}
+function atrSave(code, atr){
+  try { localStorage.setItem(atrStoreKey(code), JSON.stringify({ atr: atr, day: todayStr() })); } catch(e){}
+}
+function todayStr(){
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+
 function fetchDailyForATR(code, cb){
   var c = ATR_CACHE[code];
-  if (c && (Date.now() - c.at) < 3600000){ cb(c.atr); return; }
-  fetchKline(code, '101', 30, function(res){
+  if (c && (Date.now() - c.at) < 1800000){ cb(c.atr); return; }
+  var f = ATR_FAIL[code];
+  if (f && (Date.now() - f.at) < 60000){ cb(null); return; }
+
+  var hasReturned = false;
+  var guard = setTimeout(function(){
+    if (hasReturned) return;
+    hasReturned = true;
+    ATR_FAIL[code] = { at: Date.now() };
+    cb(null);
+  }, 12000);
+
+  fetchKline(code, '101', 40, function(res){
+    if (hasReturned) return;
+    hasReturned = true;
+    clearTimeout(guard);
     var bars = res.bars, i, trs = [];
-    for (i = bars.length - 14; i < bars.length; i++){
-      if (i < 1) continue;
+    for (i = Math.max(1, bars.length - 14); i < bars.length; i++){
       var b = bars[i], pc = bars[i - 1].c;
       var tr = Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc));
       if (isFinite(tr) && tr > 0) trs.push(tr);
     }
-    if (!trs.length){ cb(null); return; }
+    if (!trs.length){ ATR_FAIL[code] = { at: Date.now() }; cb(null); return; }
     var sum = 0;
     for (i = 0; i < trs.length; i++) sum += trs[i];
     var atr = sum / trs.length;
     ATR_CACHE[code] = { atr: atr, at: Date.now() };
+    atrSave(code, atr);
     cb(atr);
-  }, function(){ cb(null); });
+  }, function(){
+    if (hasReturned) return;
+    hasReturned = true;
+    clearTimeout(guard);
+    ATR_FAIL[code] = { at: Date.now() };
+    cb(null);
+  });
 }
 
 function floorToFen(x){ return Math.floor(x * 100 + 1e-6) / 100; }
@@ -845,7 +979,12 @@ function renderS2Bar(){
   var r = computeS2(atr, last);
 
   if (!r){
-    el.innerHTML = '<span class="tag">S2 止损</span><span class="tag">ATR 计算中…</span>';
+    var failed = !!ATR_FAIL[it.code];
+    el.innerHTML = '<span class="tag">S2 止损</span>'
+      + (failed
+          ? '<span class="tag">ATR 取不到 · 按 W 3.50% 保守值</span><span>当日止损 <span class="st">'
+            + floorToFen(last * 0.965).toFixed(2) + '</span></span><span class="now">现价 ' + last.toFixed(2) + '</span>'
+          : '<span class="tag">ATR 计算中…</span>');
     el.classList.add('show');
     return;
   }
@@ -960,7 +1099,7 @@ function loadTrend(force){
     $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · 分时';
     loadDetails(true);
     renderS2Bar();
-    fetchDailyForATR(reqCode, function(){ renderS2Bar(); });
+    fetchDailyForATR(reqCode, function(atr){ if (atr) ATR_FAIL[reqCode] = null; renderS2Bar(); });
     draw();
     renderHeader();
   }, function(){
@@ -1568,7 +1707,7 @@ function loadKline(force){
     if (!it.name || it.name === reqCode) it.name = res.name || reqCode;
 
     state.lastUpdate = nowTime();
-    $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · ' + p.name;
+    $('stat').textContent = (res.src || '东方财富') + ' · ' + state.lastUpdate + ' · ' + p.name;
     draw();
     renderHeader();
   }, function(err){
