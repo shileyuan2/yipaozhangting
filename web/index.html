@@ -189,6 +189,24 @@
 .gc canvas{flex:1;width:100%;min-height:0}
 #gridFoot{flex:0 0 auto;height:34px;display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px;color:#8a8f98;background:#0a0b0d;border-top:1px solid #1b1d21}
 
+/* ===== 全部板块浮层 ===== */
+#tagsp{position:fixed;left:0;top:0;right:0;bottom:0;background:#07080a;display:none;flex-direction:column;z-index:64}
+#tagsp.on{display:flex}
+#tagspHead{flex:0 0 auto;display:flex;align-items:center;gap:1.6rem;padding:1.4rem 2.2rem;border-bottom:1px solid #1b1d21;background:#0a0b0d}
+#tagspHead .t{font-size:2.6rem;font-weight:800;color:#fff}
+#tagspHead .n{font-size:1.9rem;color:#93a2b5}
+#tagspHead .c{margin-left:auto;font-size:1.6rem;color:#5b6472}
+#tagspBody{flex:1;overflow:hidden;padding:1rem 1.6rem;display:grid;grid-template-columns:repeat(3,1fr);
+  grid-auto-rows:6.4rem;gap:1rem;align-content:start}
+.tgcell{display:flex;flex-direction:column;justify-content:center;padding:0 1.4rem;border-radius:.7rem;
+  background:#0e141c;border:1px solid #1c2532}
+.tgcell.sel{background:#152238;border-color:#4d8bff;box-shadow:0 0 0 .2rem rgba(77,139,255,.35)}
+.tgcell .nm{font-size:2.1rem;font-weight:600;color:#dfe8f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tgcell .pc{font-size:1.8rem;margin-top:.3rem;color:#6b7684;font-variant-numeric:tabular-nums}
+.tgcell .pc.up{color:#ff5a5a}.tgcell .pc.down{color:#12b886}
+#tagspFoot{flex:0 0 auto;height:3.4rem;display:flex;align-items:center;justify-content:center;gap:2rem;
+  font-size:1.5rem;color:#6b7280;background:#0a0b0d;border-top:1px solid #1b1d21}
+
 /* ===== 资金流向入口按钮 ===== */
 .fund-btn{ display:flex; align-items:center; gap:.9rem; margin:.2rem .8rem .9rem; padding:1.05rem 1.2rem;
   border-radius:.8rem; background:linear-gradient(90deg,#13233c,#0d1626); border:1px solid #1e3252;
@@ -275,6 +293,12 @@
     <div id="grid">
       <div id="gridBody"></div>
       <div id="gridFoot"></div>
+    </div>
+
+    <div id="tagsp">
+      <div id="tagspHead"><span class="t">所属板块</span><span class="n" id="tagspName"></span><span class="c" id="tagspCnt"></span></div>
+      <div id="tagspBody"></div>
+      <div id="tagspFoot"><span>方向键 移动</span><span>返回 关闭</span></div>
     </div>
 
     <div id="fund">
@@ -1112,7 +1136,7 @@ function tagsLoad(code){
     var raw = localStorage.getItem(tagsStoreKey(code));
     if (!raw) return null;
     var o = JSON.parse(raw);
-    if (!o || o.day !== todayStr() || !o.list) return null;
+    if (!o || o.day !== todayStr() || !o.list || !o.list.length) return null;
     return o.list;
   } catch(e){ return null; }
 }
@@ -1120,43 +1144,180 @@ function tagsSave(code, list){
   try { localStorage.setItem(tagsStoreKey(code), JSON.stringify({ day: todayStr(), list: list })); } catch(e){}
 }
 
+/* 源 A：东财板块归属（带板块涨跌幅） */
+function tagsSrcA(code, sec, ok){
+  var url = 'https://push2.eastmoney.com/api/qt/slist/get'
+          + '?spt=1&fltt=2&invt=2&fields=f12,f13,f14,f3'
+          + '&secid=' + (sec || secidOf(code))
+          + '&pn=1&pz=80&po=1&np=1&ut=' + EM_UT + '&fid=f3';
+  jsonp(url, function(res){
+    var out = [], diff = res && res.data && res.data.diff;
+    if (diff && diff.length){
+      for (var i = 0; i < diff.length; i++){
+        var it = diff[i];
+        if (!it || !it.f14) continue;
+        var nm = String(it.f14).trim();
+        if (!nm || nm.length > 10) continue;
+        var pct = (it.f3 === '-' || it.f3 === undefined) ? null : Number(it.f3);
+        out.push({ n: nm, p: pct, c: it.f12 ? String(it.f12) : '' });
+      }
+    }
+    ok(out);
+  }, function(){ ok([]); });
+}
+
+/* 源 B：东财 F10 核心题材「所属板块」（纯名称，补充用） */
+function tagsSrcB(code, ok){
+  var mk = (code.charAt(0) === '6' || code.charAt(0) === '9') ? 'SH' : 'SZ';
+  var url = 'https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax?code=' + mk + code;
+  jsonp(url, function(res){
+    var names = [];
+    try {
+      var raw = res && (res.ssbk || (res.data && res.data.ssbk));
+      if (typeof raw === 'string'){
+        var parts = raw.split(/[,，、]/);
+        for (var i = 0; i < parts.length; i++){ if (parts[i].trim()) names.push(parts[i].trim()); }
+      } else if (raw && raw.length){
+        for (var j = 0; j < raw.length; j++){
+          var it = raw[j];
+          var nm = it && (it.BOARD_NAME || it.boardName || it.name);
+          if (nm) names.push(String(nm).trim());
+        }
+      }
+    } catch(e){}
+    ok(names);
+  }, function(){ ok([]); });
+}
+
+/* 源 C：快照里的行业名（最后兜底） */
+function tagsSrcC(code, sec, ok){
+  var url = 'https://push2.eastmoney.com/api/qt/stock/get?secid=' + (sec || secidOf(code))
+          + '&ut=' + EM_UT + '&fltt=2&invt=2&fields=f57,f58,f127,f128,f129';
+  jsonp(url, function(res){
+    var out = [], d = res && res.data;
+    if (d){
+      if (d.f127) out.push({ n: String(d.f127), p: null });
+      if (d.f128) out.push({ n: String(d.f128), p: null });
+      if (d.f129) out.push({ n: String(d.f129), p: null });
+    }
+    ok(out);
+  }, function(){ ok([]); });
+}
+
+function mergeTags(groups){
+  var seen = {}, out = [], i, j;
+  for (i = 0; i < groups.length; i++){
+    var g = groups[i] || [];
+    for (j = 0; j < g.length; j++){
+      var it = g[j];
+      if (!it || !it.n) continue;
+      var key = it.n.replace(/\s/g, '');
+      if (seen[key]) {
+        /* 已有同名但没涨跌幅，用带涨跌幅的补上 */
+        if (seen[key].p === null && it.p !== null && it.p !== undefined){
+          seen[key].p = it.p;
+        }
+        continue;
+      }
+      seen[key] = it;
+      out.push(it);
+    }
+  }
+  return out;
+}
+
 function fetchTags(code, sec, cb){
   var c = TAGS_CACHE[code];
   if (c && (Date.now() - c.at) < 6 * 3600 * 1000){ cb(c.list); return; }
   var cached = tagsLoad(code);
-  if (cached){ TAGS_CACHE[code] = { list: cached, at: Date.now() }; cb(cached); return; }
+  if (cached && cached.length >= 6){ TAGS_CACHE[code] = { list: cached, at: Date.now() }; cb(cached); return; }
 
-  var url = 'https://push2.eastmoney.com/api/qt/slist/get'
-          + '?spt=1&fltt=2&invt=2&fields=f12,f13,f14,f3'
-          + '&secid=' + (sec || secidOf(code))
-          + '&pn=1&pz=30&po=1&np=1&ut=' + EM_UT + '&fid=f3';
-  jsonp(url, function(res){
-    var list = [], diff = res && res.data && res.data.diff;
-    if (diff && diff.length){
-      for (var i = 0; i < diff.length && list.length < 12; i++){
-        var it = diff[i];
-        if (!it || !it.f14) continue;
-        var nm = String(it.f14);
-        if (nm.length > 8) continue;
-        var pct = (it.f3 === '-' || it.f3 === undefined) ? null : Number(it.f3);
-        list.push({ n: nm, p: pct });
-      }
-    }
-    if (list.length){
-      TAGS_CACHE[code] = { list: list, at: Date.now() };
-      tagsSave(code, list);
-      cb(list);
-      return;
-    }
-    cb(null);
-  }, function(){ cb(null); });
+  tagsSrcA(code, sec, function(a){
+    if (a.length >= 6){ finish(mergeTags([a])); return; }
+    tagsSrcB(code, function(b){
+      if (a.length + b.length >= 6){ finish(mergeTags([a, b])); return; }
+      tagsSrcC(code, sec, function(cc){
+        var m = mergeTags([a, b, cc]);
+        finish(m);
+      });
+    });
+  });
+
+  function finish(list){
+    if (!list || !list.length){ cb(null); return; }
+    TAGS_CACHE[code] = { list: list, at: Date.now() };
+    tagsSave(code, list);
+    cb(list);
+  }
 }
+
+state.tagsShow = false;
+state.tagsSel = 0;
+state.tagsList = [];
+
+function openTags(){
+  var it = state.list[state.idx];
+  if (!it) return;
+  state.tagsShow = true;
+  state.tagsSel = 0;
+  state.tagsList = TAGS_CACHE[it.code] ? TAGS_CACHE[it.code].list.slice() : [];
+  $('tagspName').textContent = it.name + ' ' + it.code;
+  $('tagsp').className = 'on';
+  renderTagSheet();
+  if (!state.tagsList.length){
+    fetchTags(it.code, it.sec, function(list){
+      state.tagsList = list || [];
+      renderTagSheet();
+    });
+  }
+}
+
+function closeTags(){
+  state.tagsShow = false;
+  $('tagsp').className = '';
+}
+
+function renderTagSheet(){
+  var box = $('tagspBody');
+  var list = state.tagsList || [];
+  $('tagspCnt').textContent = list.length + ' 个板块';
+  if (!list.length){
+    box.innerHTML = '<div style="grid-column:1/4;color:#6b7280;font-size:2rem;padding:2rem">板块数据取不到，返回再试</div>';
+    return;
+  }
+  var html = '';
+  for (var i = 0; i < list.length; i++){
+    var t = list[i];
+    var cls = (t.p === null || t.p === undefined || isNaN(t.p)) ? '' : (t.p > 0 ? 'up' : (t.p < 0 ? 'down' : ''));
+    html += '<div class="tgcell' + (i === state.tagsSel ? ' sel' : '') + '" id="tgc' + i + '">'
+          +   '<div class="nm">' + esc(t.n) + '</div>'
+          +   '<div class="pc ' + cls + '">' + (t.p === null || t.p === undefined || isNaN(t.p) ? '—' : (t.p > 0 ? '+' : '') + t.p.toFixed(2) + '%') + '</div>'
+          + '</div>';
+  }
+  box.innerHTML = html;
+}
+
+function tagsMove(dx, dy){
+  var n = state.tagsList.length;
+  if (!n) return;
+  var cols = 3;
+  var s2 = state.tagsSel + dx + dy * cols;
+  if (s2 < 0) s2 = 0;
+  if (s2 > n - 1) s2 = n - 1;
+  state.tagsSel = s2;
+  var cells = $('tagspBody').children;
+  for (var i = 0; i < cells.length; i++) cells[i].className = 'tgcell' + (i === state.tagsSel ? ' sel' : '');
+}
+
+window.__tvTags = function(){
+  if (state.tagsShow) closeTags(); else openTags();
+};
 
 function renderTags(list){
   var el = $('hdTags');
   if (!el) return;
   if (!list || !list.length){ el.innerHTML = ''; return; }
-  var html = '', n = Math.min(list.length, 10), i;
+  var html = '', n = Math.min(list.length, 12), i;
   for (i = 0; i < n; i++){
     var it = list[i];
     var cls = (it.p === null || it.p === undefined || isNaN(it.p)) ? '' : (it.p > 0 ? ' up' : (it.p < 0 ? ' down' : ''));
@@ -1164,8 +1325,9 @@ function renderTags(list){
           + (it.p === null || it.p === undefined || isNaN(it.p) ? '' : '<i>' + (it.p > 0 ? '+' : '') + it.p.toFixed(2) + '%</i>')
           + '</span>';
   }
-  if (list.length > n) html += '<span class="htag">+' + (list.length - n) + '</span>';
+  if (list.length > n) html += '<span class="htag more" id="tagsMore">+' + (list.length - n) + ' 全部</span>';
   el.innerHTML = html;
+  if ($('tagsMore')) $('tagsMore').addEventListener('click', function(){ openTags(); });
 }
 
 /* =======================================================================
@@ -3059,7 +3221,19 @@ function onKey(e){
     return;
   }
 
-  /* 资讯页接管按键 */
+  /* 全部板块浮层 */
+  if (state.tagsShow){
+    if (code === 38) tagsMove(0, -1);
+    else if (code === 40) tagsMove(0, 1);
+    else if (code === 37) tagsMove(-1, 0);
+    else if (code === 39) tagsMove(1, 0);
+    else if (code === 27 || code === 8 || code === 461 || code === 10009) closeTags();
+    else return;
+    e.preventDefault();
+    return;
+  }
+
+  /* 资金流向页接管按键 */
   if (state.fundShow){
     if (code === 37) switchFundMode('rank');
     else if (code === 39) switchFundMode('mine');
