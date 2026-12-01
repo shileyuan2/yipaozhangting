@@ -1596,7 +1596,16 @@ function isTrend(){
   return !!(p && p.klt === 'T');
 }
 
-function fetchTrend(code, sec, onOk, onErr){
+function secSym(code, sec){
+  if (sec && sec.indexOf('.') > 0){
+    var mk = sec.split('.')[0], cd = sec.split('.')[1];
+    return (mk === '1' ? 'sh' : (mk === '116' ? 'hk' : 'sz')) + cd;
+  }
+  return mktPrefix(code) + code;
+}
+
+/* 源 1：东财分时 */
+function fetchTrendEM(code, sec, onOk, onErr){
   var url = 'https://push2his.eastmoney.com/api/qt/stock/trends2/get'
           + '?secid=' + (sec || secidOf(code))
           + '&ut=' + EM_UT
@@ -1617,8 +1626,101 @@ function fetchTrend(code, sec, onOk, onErr){
         v: parseFloat(p[5])
       });
     }
-    onOk({ preClose: parseFloat(d.preClose), pts: pts, name: d.name });
+    onOk({ preClose: parseFloat(d.preClose), pts: pts, name: d.name, src: '东方财富' });
   }, onErr);
+}
+
+/* 源 2：腾讯分时（备用） */
+function fetchTrendTX(code, sec, onOk, onErr){
+  var sym = secSym(code, sec);
+  var vn = '__tx_t_' + (+new Date());
+  var url = 'https://web.ifzq.gtimg.cn/appstock/app/minute/query?_var=' + vn + '&code=' + sym;
+  jsonpVar(url, vn, function(o){
+    try {
+      var node = o && o.data && o.data[sym];
+      var d = node && node.data;
+      var arr = d && d.data;
+      if (!arr || !arr.length){ onErr && onErr(new Error('empty')); return; }
+      var pre = 0;
+      try {
+        var q = node.qt && node.qt[sym];
+        if (q) pre = parseFloat(q[4]);
+      } catch(e){}
+      var pts = [], i;
+      for (i = 0; i < arr.length; i++){
+        var p = String(arr[i]).split(' ');
+        if (p.length < 2) continue;
+        var tt = p[0];
+        var px = parseFloat(p[1]);
+        if (!isFinite(px)) continue;
+        pts.push({
+          t: tt.slice(0, 2) + ':' + tt.slice(2, 4),
+          p: px,
+          avg: parseFloat(p[3]) || px,
+          v: parseFloat(p[2]) || 0
+        });
+      }
+      if (!pts.length){ onErr && onErr(new Error('empty')); return; }
+      if (!pre) pre = (state.list[state.idx] && state.list[state.idx].preClose) || pts[0].p;
+      onOk({ preClose: pre, pts: pts, name: '', src: '腾讯财经' });
+    } catch(e){ onErr && onErr(e); }
+  }, onErr);
+}
+
+/* 源 3：新浪分时（第二备用） */
+function fetchTrendSina(code, sec, onOk, onErr){
+  var sym = secSym(code, sec);
+  var vn = '__sina_t_' + (+new Date());
+  var url = 'https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20' + vn
+          + '=/CN_MarketDataService.getMinLine?symbol=' + sym;
+  jsonpVar(url, vn, function(arr){
+    try {
+      if (!arr || !arr.length){ onErr && onErr(new Error('empty')); return; }
+      var pts = [], i;
+      for (i = 0; i < arr.length; i++){
+        var b = arr[i];
+        if (!b || !b.day) continue;
+        var px = parseFloat(b.price);
+        if (!isFinite(px)) continue;
+        pts.push({
+          t: String(b.day).slice(11, 16),
+          p: px,
+          avg: parseFloat(b.avg_price) || px,
+          v: (parseFloat(b.volume) || 0) / 100
+        });
+      }
+      if (!pts.length){ onErr && onErr(new Error('empty')); return; }
+      var pre = (state.list[state.idx] && state.list[state.idx].preClose) || pts[0].p;
+      onOk({ preClose: pre, pts: pts, name: '', src: '新浪财经' });
+    } catch(e){ onErr && onErr(e); }
+  }, onErr);
+}
+
+/* 多源自动切换：东财 → 腾讯 → 新浪（记住可用的那个） */
+var TREND_SRC = '';
+var TREND_SRC_NAME = { em: '东方财富', tx: '腾讯财经', sina: '新浪财经' };
+function fetchTrend(code, sec, onOk, onErr){
+  var order = ['em', 'tx', 'sina'];
+  if (TREND_SRC){
+    var o2 = [TREND_SRC];
+    for (var k = 0; k < order.length; k++){ if (o2.indexOf(order[k]) < 0) o2.push(order[k]); }
+    order = o2;
+  }
+  var fn = { em: fetchTrendEM, tx: fetchTrendTX, sina: fetchTrendSina };
+  var idx = 0, lastErr = null;
+  function next(){
+    if (idx >= order.length){ onErr && onErr(lastErr || new Error('all-failed')); return; }
+    var key = order[idx++];
+    fn[key](code, sec, function(res){
+      TREND_SRC = key;
+      if (!res.src) res.src = TREND_SRC_NAME[key];
+      onOk(res);
+    }, function(e){
+      lastErr = e || new Error('fail:' + key);
+      next();
+    });
+  }
+  next();
 }
 
 var _detailCb = null;
@@ -1694,7 +1796,7 @@ function loadTrend(force){
     state.loading = false;
     if (!it.name || it.name === reqCode) it.name = res.name || reqCode;
     state.lastUpdate = nowTime();
-    $('stat').textContent = '东方财富 · ' + state.lastUpdate + ' · 分时 · ' + (state.trendDelay / 1000).toFixed(1) + 's';
+    $('stat').textContent = (res.src || '东方财富') + ' · ' + state.lastUpdate + ' · 分时 · ' + (state.trendDelay / 1000).toFixed(1) + 's';
 
     /* 数据未变化则只更新时间，不重绘（省电、防闪烁） */
     var lp = res.pts[res.pts.length - 1];
@@ -1718,13 +1820,14 @@ function loadTrend(force){
     startAmtLoop();
     draw();
     renderHeader();
-  }, function(){
+  }, function(err){
     state.trendBusy = false;
     if (reqCode !== state.list[state.idx].code) return;
     state.loading = false;
     state.trend = null;
-    state.error = '分时数据取不到，按 OK 切到 K 线';
-    $('stat').textContent = '数据获取失败';
+    state.error = '分时数据取不到，按 OK 切到 K 线（5 秒后自动重试）';
+    $('stat').textContent = '数据获取失败 · ' + (err && err.message ? err.message : '') + ' · 重试中';
+    state.trendDelay = 5000;
     draw();
     renderHeader();
   });
@@ -2415,6 +2518,7 @@ function refreshQuotes(){
       it.pct   = (q.pct === '-' || q.pct === undefined) ? null : q.pct;
       it.chg   = (q.chg === '-' || q.chg === undefined) ? null : q.chg;
       it.open  = (q.open === '-' || q.open === undefined || q.open === null) ? null : Number(q.open);
+      it.preClose = (q.preClose === '-' || q.preClose === undefined || q.preClose === null) ? null : Number(q.preClose);
       it.amount= (q.amount === '-' || q.amount === undefined || q.amount === null) ? null : Number(q.amount);
       it.vol   = (q.vol === '-' || q.vol === undefined || q.vol === null) ? null : Number(q.vol);
       if (q.name && (!it.name || it.name === it.code)) it.name = q.name;
