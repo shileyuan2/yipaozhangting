@@ -189,6 +189,22 @@
 .gc canvas{flex:1;width:100%;min-height:0}
 #gridFoot{flex:0 0 auto;height:34px;display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px;color:#8a8f98;background:#0a0b0d;border-top:1px solid #1b1d21}
 
+/* ===== 跌破开盘价报警 ===== */
+#alarmBar{ position:fixed; left:0; right:0; top:0; z-index:80; display:none; flex-direction:column;
+  background:linear-gradient(180deg,rgba(160,20,20,.97),rgba(120,12,12,.95));
+  border-bottom:.2rem solid #ff4d4f; box-shadow:0 .4rem 1.4rem rgba(0,0,0,.5); }
+#alarmBar.show{ display:flex; }
+#alarmBar .ar-h{ display:flex; align-items:center; gap:1.2rem; padding:1rem 2rem .4rem; font-size:2.4rem;
+  font-weight:800; color:#fff; letter-spacing:.1rem; }
+#alarmBar .ar-h .dot{ width:1.2rem; height:1.2rem; border-radius:50%; background:#fff;
+  animation:ablink .7s infinite alternate; }
+@keyframes ablink{ from{opacity:1} to{opacity:.15} }
+#alarmBar .ar-list{ padding:0 2rem 1rem; display:flex; flex-wrap:wrap; gap:1rem 2.4rem; max-height:20rem; overflow:hidden; }
+#alarmBar .ar-more{ font-size:2rem; color:#ffd166; font-weight:700; }
+#alarmBar .ar-item{ font-size:2.2rem; color:#ffe0e0; font-variant-numeric:tabular-nums; }
+#alarmBar .ar-item b{ color:#fff; }
+#alarmBar .ar-item .p{ color:#ffd166; font-weight:700; }
+
 /* ===== 全部板块浮层 ===== */
 #tagsp{position:fixed;left:0;top:0;right:0;bottom:0;background:#07080a;display:none;flex-direction:column;z-index:64}
 #tagsp.on{display:flex}
@@ -243,6 +259,10 @@
 </style>
 </head>
 <body>
+<div id="alarmBar">
+  <div class="ar-h"><span class="dot"></span>跌破开盘价报警 · 按 OK 关闭</div>
+  <div class="ar-list" id="alarmList"></div>
+</div>
 <div id="app">
   <aside id="side">
     <div class="side-head" id="sideHead">
@@ -1331,6 +1351,124 @@ function renderTags(list){
 }
 
 /* =======================================================================
+   跌破开盘价报警
+   ======================================================================= */
+state.alarmOn = true;
+state.alarmPct = 5;            /* 跌破开盘价的百分比 */
+state.alarmDone = {};          /* code -> 日期，避免一天反复响 */
+state.alarmShow = false;
+
+function alarmKey(){ return 'ypzt:alarm'; }
+function alarmLoad(){
+  try {
+    var o = JSON.parse(localStorage.getItem(alarmKey()) || 'null');
+    if (o){
+      if (typeof o.on === 'boolean') state.alarmOn = o.on;
+      if (o.pct) state.alarmPct = o.pct;
+      if (o.day === todayStr() && o.done) state.alarmDone = o.done;
+    }
+  } catch(e){}
+}
+function alarmSave(){
+  try {
+    localStorage.setItem(alarmKey(), JSON.stringify({
+      on: state.alarmOn, pct: state.alarmPct, day: todayStr(), done: state.alarmDone
+    }));
+  } catch(e){}
+}
+
+/* 简易蜂鸣（网页版兜底，App 内用系统铃声） */
+var _acCtx = null;
+function beepAlarm(){
+  try {
+    if (!_acCtx){
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      _acCtx = new AC();
+    }
+    var t0 = _acCtx.currentTime;
+    for (var k = 0; k < 3; k++){
+      var osc = _acCtx.createOscillator();
+      var gain = _acCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = k % 2 === 0 ? 880 : 660;
+      gain.gain.setValueAtTime(0.001, t0 + k * 0.45);
+      gain.gain.exponentialRampToValueAtTime(0.35, t0 + k * 0.45 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + k * 0.45 + 0.34);
+      osc.connect(gain); gain.connect(_acCtx.destination);
+      osc.start(t0 + k * 0.45); osc.stop(t0 + k * 0.45 + 0.36);
+    }
+  } catch(e){}
+}
+
+function showAlarm(hits){
+  state.alarmShow = true;
+  var html = '', showN = Math.min(hits.length, 6);
+  for (var i = 0; i < showN; i++){
+    var h = hits[i];
+    html += '<span class="ar-item"><b>' + esc(h.name) + '</b> '
+          +   '现价 ' + h.price.toFixed(2) + ' ／ 开盘 ' + h.open.toFixed(2)
+          +   ' <span class="p">- ' + h.drop.toFixed(2) + '%</span></span>';
+  }
+  if (hits.length > showN) html += '<span class="ar-more">还有 ' + (hits.length - showN) + ' 只也跌破了</span>';
+  $('alarmList').innerHTML = html;
+  $('alarmBar').className = 'show';
+}
+
+function hideAlarm(){
+  state.alarmShow = false;
+  $('alarmBar').className = '';
+  if (window.YPZT && window.YPZT.alarmStop){ try { window.YPZT.alarmStop(); } catch(e){} }
+}
+
+/* 检查一只股票是否跌破开盘价 pct% */
+function alarmHit(it){
+  if (!it || !it.open || !it.price) return null;
+  if (!(it.open > 0) || !(it.price > 0)) return null;
+  var drop = (it.open - it.price) / it.open * 100;
+  if (drop < state.alarmPct) return null;
+  if (state.alarmDone[it.code] === todayStr()) return null;
+  return { code: it.code, name: it.name, price: Number(it.price), open: Number(it.open), drop: drop };
+}
+
+function checkAlarm(){
+  if (!state.alarmOn) return;
+  if (!isTradingNow()) return;
+  var hits = [], i;
+  for (i = 0; i < state.list.length; i++){
+    var h = alarmHit(state.list[i]);
+    if (h){ hits.push(h); state.alarmDone[h.code] = todayStr(); }
+  }
+  if (!hits.length) return;
+  alarmSave();
+  showAlarm(hits);
+  var txt = '';
+  for (i = 0; i < hits.length; i++) txt += hits[i].name + ' 跌破开盘价 ' + hits[i].drop.toFixed(1) + '%。';
+  if (window.YPZT && window.YPZT.alarm){
+    try { window.YPZT.alarm(txt); return; } catch(e){}
+  }
+  beepAlarm();
+}
+
+function alarmToggle(){
+  state.alarmOn = !state.alarmOn;
+  alarmSave();
+  toast('跌破报警已' + (state.alarmOn ? '开启' : '关闭'), state.alarmOn ? '跌幅超过 ' + state.alarmPct + '% 会响铃' : '不再报警');
+}
+
+function alarmCyclePct(){
+  var seq = [5, 3, 8, 2];
+  var i = seq.indexOf(state.alarmPct);
+  state.alarmPct = seq[(i + 1) % seq.length];
+  alarmSave();
+  toast('报警阈值 ' + state.alarmPct + '%', '跌破当日开盘价 ' + state.alarmPct + '% 即报警');
+}
+
+window.__tvAlarmToggle = alarmToggle;
+window.__tvAlarmPct = alarmCyclePct;
+window.__tvAlarmClose = hideAlarm;
+
+/* =======================================================================
    成交额对比（今日实时成交额 vs 昨日成交额）
    ======================================================================= */
 var AMT_Y = {};          /* code -> {last, est, at, day} */
@@ -2276,12 +2414,14 @@ function refreshQuotes(){
       it.price = (q.price === '-' || q.price === undefined) ? null : q.price;
       it.pct   = (q.pct === '-' || q.pct === undefined) ? null : q.pct;
       it.chg   = (q.chg === '-' || q.chg === undefined) ? null : q.chg;
+      it.open  = (q.open === '-' || q.open === undefined || q.open === null) ? null : Number(q.open);
       it.amount= (q.amount === '-' || q.amount === undefined || q.amount === null) ? null : Number(q.amount);
       it.vol   = (q.vol === '-' || q.vol === undefined || q.vol === null) ? null : Number(q.vol);
       if (q.name && (!it.name || it.name === it.code)) it.name = q.name;
     }
     updateRowQuotes();
     renderHeader();
+    checkAlarm();
   }, function(){ /* 静默失败，不打断看盘 */ });
 }
 
@@ -2412,6 +2552,7 @@ function afterAdd(nm){
   state.trendKey = ''; state.detKey = ''; state.detAt = 0; state.klineCode = '';
   state.error = '';
   renderHeader();
+  alarmLoad();
   loadKline(true);
   refreshQuotes();
   toast('已加入自选 ' + nm);
@@ -3219,6 +3360,15 @@ function onKey(e){
     else return;
     e.preventDefault();
     return;
+  }
+
+  /* 报警条：OK / 返回 关闭 */
+  if (state.alarmShow){
+    if (code === 13 || code === 27 || code === 8 || code === 461 || code === 10009 || code === 40){
+      hideAlarm();
+      e.preventDefault();
+      return;
+    }
   }
 
   /* 全部板块浮层 */
