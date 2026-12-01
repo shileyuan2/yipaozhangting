@@ -1,10 +1,10 @@
 {
-  "versionCode": 19,
-  "versionName": "1.1.8",
+  "versionCode": 20,
+  "versionName": "1.1.9",
   "updated": "2026-12-01",
-  "changelog": "v1.1.8：修复分时数据获取失败。分时改成三源自动切换（东方财富 → 腾讯财经 → 新浪财经），哪条通走哪条，并在右下角显示实际数据来源；取不到时 5 秒自动重试并显示失败原因，不再一直空白。",
+  "changelog": "v1.1.9：修复指数 K 线图显示成别的股票（上证指数 000001 被当成平安银行、深证成指等市场前缀错乱）。K 线备用源改为按交易所代码取数，并加入数据自检：返回价格与现价严重不符时自动换源重试。",
   "size": 86958,
-  "sha256": "1c74ae30e67ca805fce34226574fa89a65001c61b3aceb5ab7c81b6e80a3943e",
+  "sha256": "da39cdf208b9e836041c7afbd42a12b6d3841104ad60bffe731e7a4c58ded137",
   "apk": "release/yipaozhangting.apk",
   "sources": [
     {

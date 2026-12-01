@@ -517,7 +517,7 @@ function fetchKlineSina(code, sec, klt, limit, ok, err){
   if (!scale){ err(); return; }
   var vn = '__sina_k_' + (+new Date()) + '_' + Math.floor(Math.random() * 1e6);
   var url = 'https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20' + vn + '=/CN_MarketDataService.getKLineData'
-          + '?symbol=' + mktPrefix(code) + code + '&scale=' + scale + '&ma=no&datalen=' + limit;
+          + '?symbol=' + secSym(code, sec) + '&scale=' + scale + '&ma=no&datalen=' + limit;
   jsonpVar(url, vn, function(arr){
     if (!arr || !arr.length){ err(); return; }
     var bars = [], i;
@@ -539,7 +539,7 @@ var TX_KLT = { '101': 'day', '102': 'week', '103': 'month', '60': 'm60', '30': '
 function fetchKlineTX(code, sec, klt, limit, ok, err){
   var per = TX_KLT[String(klt)];
   if (!per){ err(); return; }
-  var sym = mktPrefix(code) + code;
+  var sym = secSym(code, sec);
   var vn = '__tx_k_' + (+new Date()) + '_' + Math.floor(Math.random() * 1e6);
   var url = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='
           + sym + ',' + per + ',,,' + limit + ',qfq&_var=' + vn;
@@ -566,6 +566,18 @@ function fetchKlineTX(code, sec, klt, limit, ok, err){
 /* ---------- K 线多源自动切换：东财 → 新浪 → 腾讯 ---------- */
 var KLINE_SRC = '';         /* 记住本机可用的源，避免每次都试错 */
 var KLINE_SRC_NAME = { em: '东方财富', sina: '新浪财经', tx: '腾讯财经' };
+/* 数据自检：最后一根收盘价与现价严重不符，说明源返回了别的标的 */
+function badKline(res){
+  try {
+    var it = state.list[state.idx];
+    if (!it || !it.price) return false;
+    var bars = res && res.bars;
+    if (!bars || bars.length < 2) return false;
+    var last = bars[bars.length - 1].c;
+    if (!isFinite(last) || last <= 0) return true;
+    return Math.abs(last - it.price) / it.price > 0.25;
+  } catch(e){ return false; }
+}
 function fetchKline(code, sec, klt, limit, onOk, onErr){
   var order = ['em', 'sina', 'tx'];
   if (KLINE_SRC){
@@ -578,6 +590,7 @@ function fetchKline(code, sec, klt, limit, onOk, onErr){
     if (idx >= order.length){ onErr && onErr(new Error('all-sources-failed')); return; }
     var k = order[idx++];
     fn[k](code, sec, klt, limit, function(res){
+      if (badKline(res)){ next(); return; }
       KLINE_SRC = k;
       res.src = KLINE_SRC_NAME[k];
       onOk(res);
