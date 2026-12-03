@@ -1,10 +1,10 @@
 {
-  "versionCode": 20,
-  "versionName": "1.1.9",
-  "updated": "2026-12-01",
-  "changelog": "v1.1.9：修复指数 K 线图显示成别的股票（上证指数 000001 被当成平安银行、深证成指等市场前缀错乱）。K 线备用源改为按交易所代码取数，并加入数据自检：返回价格与现价严重不符时自动换源重试。",
+  "versionCode": 21,
+  "versionName": "1.2.0",
+  "updated": "2026-12-03",
+  "changelog": "v1.2.0：主页面新增 LED 七段数码管时钟（时:分 + 秒 + 月-日 周几 + 盘前/交易中/午间休市/已收盘状态），走电视系统时间，断网也正常走。",
   "size": 86958,
-  "sha256": "da39cdf208b9e836041c7afbd42a12b6d3841104ad60bffe731e7a4c58ded137",
+  "sha256": "ea1ae7b0d55d36eb3136f004e653852613ba8c0785bc00ee55d3bdc1c3d3b1b6",
   "apk": "release/yipaozhangting.apk",
   "sources": [
     {

@@ -89,6 +89,34 @@
   .oh-k{ font-size:1.7rem; color:#4c5a6b; }
   .oh-v{ font-size:2.5rem; font-variant-numeric:tabular-nums; margin-top:.5rem; color:#d5dee9; }
 
+
+  /* ---------------- LED 时钟 ---------------- */
+  #ledClock{
+    margin-left:auto; display:flex; flex-direction:column; align-items:center; gap:.25rem;
+    padding:.55rem 1.3rem .6rem; border-radius:1rem;
+    background:radial-gradient(120% 140% at 50% 0%,#0c141c 0%,#04070a 100%);
+    border:1px solid #17222e;
+    box-shadow:inset 0 0 2rem rgba(0,0,0,.9), inset 0 0 0 1px rgba(43,255,136,.05), 0 .5rem 2rem rgba(0,0,0,.55);
+  }
+  #ledTime{ display:flex; align-items:flex-end; gap:.25rem; }
+  #ledTime svg{ display:block; overflow:visible; }
+  .led-dig{ width:2.15rem; height:4rem; }
+  .led-sec{ width:1.35rem; height:2.5rem; }
+  .led-dig polygon{ fill:#0d2418; }
+  .led-dig polygon.on{ fill:#31ff8f; filter:drop-shadow(0 0 5px rgba(49,255,143,.9)); }
+  .led-sec polygon{ fill:#0f1c22; }
+  .led-sec polygon.on{ fill:#35c6ff; filter:drop-shadow(0 0 4px rgba(53,198,255,.9)); }
+  .led-colon{ display:flex; flex-direction:column; justify-content:center; gap:.85rem;
+              align-self:stretch; margin:0 .25rem .2rem; }
+  .led-colon i{ width:.48rem; height:.48rem; border-radius:50%; background:#31ff8f;
+                box-shadow:0 0 7px rgba(49,255,143,.95); }
+  .led-colon.off i{ background:#123322; box-shadow:none; }
+  #ledDate{ font-size:1.4rem; color:#4d6b7d; letter-spacing:.12rem; white-space:nowrap; }
+  #ledDate b{ color:#31ff8f; font-weight:600; letter-spacing:.14rem; }
+  #ledDate u{ text-decoration:none; color:#3f5768; margin:0 .4rem; }
+  #ledDate em{ font-style:normal; color:#ffb84d; }
+
+  .h-oh{ margin-left:2.4rem; }
   #chartWrap{ flex:1; position:relative; min-height:0; }
   #cv{ display:block; width:100%; height:100%; }
 
@@ -292,6 +320,10 @@
           <div class="h-chg" id="hdChg"></div>
         </div>
       </div>
+      <div id="ledClock">
+        <div id="ledTime"></div>
+        <div id="ledDate">—</div>
+      </div>
       <div class="h-oh" id="hdOh">
         <div class="oh-item"><span class="oh-k">开</span><span class="oh-v" id="ohO">—</span></div>
         <div class="oh-item"><span class="oh-k">高</span><span class="oh-v" id="ohH">—</span></div>
@@ -488,6 +520,85 @@ function mktPrefix(code){
   if (c === '6' || c === '5' || c === '9') return 'sh';
   if (c === '4' || c === '8') return 'bj';
   return 'sz';
+}
+
+
+/* ---------------- LED 七段数码管时钟 ---------------- */
+var LED_SEG = {
+  '0':'abcdef', '1':'bc', '2':'abged', '3':'abgcd', '4':'fgbc',
+  '5':'afgcd', '6':'afgedc', '7':'abc', '8':'abcdefg', '9':'abcfgd', '-':'g'
+};
+var LED_POLY = {
+  a:'8.5,2 31.5,2 27,7.5 13,7.5',
+  b:'33,4 33,31 28,27 28,9.5',
+  c:'33,36 33,63 28,58 28,41',
+  d:'8.5,65 31.5,65 27,59.5 13,59.5',
+  e:'4,36 9,41 9,58 4,63',
+  f:'4,4 9,9.5 9,27 4,31',
+  g:'8.5,33.5 13,29 27,29 31.5,33.5 27,38 13,38'
+};
+var LED_LIT = {};
+function ledDigit(k, cls){
+  var on = LED_SEG[k] || '';
+  var g = '<svg class="' + cls + '" viewBox="0 0 37 67">';
+  for (var seg in LED_POLY){
+    g += '<polygon data-k="' + k + '" data-s="' + seg + '" points="' + LED_POLY[seg]
+       + '"' + (on.indexOf(seg) >= 0 ? ' class="on"' : '') + '/>';
+  }
+  return g + '</svg>';
+}
+function ledColon(){
+  return '<div class="led-colon" id="ledColon"><i></i><i></i></div>';
+}
+function buildLed(){
+  var box = $('ledTime');
+  if (!box || box.getAttribute('data-ready') === '1') return;
+  box.innerHTML = ledDigit('0','led-dig') + ledDigit('0','led-dig') + ledColon()
+                + ledDigit('0','led-dig') + ledDigit('0','led-dig')
+                + '<div style="width:.5rem"></div>'
+                + ledDigit('0','led-sec') + ledDigit('0','led-sec');
+  box.setAttribute('data-ready','1');
+}
+function setLedPair(startIdx, str){
+  var svgs = $('ledTime').querySelectorAll('svg');
+  for (var i = 0; i < str.length; i++){
+    var svg = svgs[startIdx + i];
+    if (!svg) continue;
+    var on = LED_SEG[str.charAt(i)] || '';
+    var polys = svg.querySelectorAll('polygon');
+    for (var j = 0; j < polys.length; j++){
+      var seg = polys[j].getAttribute('data-s');
+      if (on.indexOf(seg) >= 0) polys[j].classList.add('on');
+      else polys[j].classList.remove('on');
+    }
+  }
+}
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+function marketState(){
+  var d = new Date(), w = d.getDay(), m = d.getHours() * 60 + d.getMinutes();
+  if (w === 0 || w === 6) return { t:'休市', c:'#5c6b7f' };
+  if (m < 555) return { t:'盘前', c:'#7d8ea3' };
+  if (m < 690) return { t:'交易中', c:'#31ff8f' };
+  if (m < 780) return { t:'午间休市', c:'#ffb84d' };
+  if (m < 900) return { t:'交易中', c:'#31ff8f' };
+  return { t:'已收盘', c:'#7d8ea3' };
+}
+var LED_WEEK = ['周日','周一','周二','周三','周四','周五','周六'];
+function tickLed(){
+  buildLed();
+  var d = new Date();
+  setLedPair(0, pad2(d.getHours()));
+  setLedPair(2, pad2(d.getMinutes()));
+  setLedPair(4, pad2(d.getSeconds()));
+  var c = $('ledColon');
+  if (c){
+    if (d.getSeconds() % 2 === 0) c.classList.remove('off');
+    else c.classList.add('off');
+  }
+  var st = marketState();
+  $('ledDate').innerHTML = '<b>' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '</b>'
+    + '<u>·</u>' + LED_WEEK[d.getDay()]
+    + '<u>·</u><em style="color:' + st.c + '">' + st.t + '</em>';
 }
 
 /* ---------- 东财 K 线 ---------- */
@@ -3724,6 +3835,8 @@ function boot(){
   if ($('stabNews')) $('stabNews').addEventListener('click', function(){ openFund(); });
   if ($('stabList')) $('stabList').addEventListener('click', function(){ closeFund(); });
   renderTabs();
+  tickLed();
+  setInterval(tickLed, 250);
 }
 
 
